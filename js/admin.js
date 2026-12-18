@@ -10,6 +10,7 @@ export function renderAdminTab(container, ctx) {
   const suggestionsEl = h("div", {});
   const reportsEl = h("div", {});
   const addBakeryEl = renderAddBakeryForm(db);
+  const bulkAdd = renderBulkAddForm(db);
 
   container.append(
     h("h2", { class: "tab-title" }, t("admin.title")),
@@ -20,17 +21,22 @@ export function renderAdminTab(container, ctx) {
     h("h3", {}, t("admin.openReports")),
     reportsEl,
     h("h3", {}, t("admin.addBakeryDirect")),
-    addBakeryEl
+    addBakeryEl,
+    h("h3", {}, t("admin.bulkAddHeading")),
+    h("p", { class: "muted small" }, t("admin.bulkAddIntro")),
+    bulkAdd.el
   );
 
   const unsubClaims = db.subscribePendingClaims((claims) => renderClaims(claimsEl, db, claims));
   const unsubSugg = db.subscribePendingSuggestions((suggestions) => renderSuggestions(suggestionsEl, db, suggestions));
   const unsubReports = db.subscribeOpenReports((reports) => renderReports(reportsEl, db, reports));
+  const unsubBakeries = db.subscribeBakeries((list) => bulkAdd.setExisting(list));
 
   return () => {
     unsubClaims();
     unsubSugg();
     unsubReports();
+    unsubBakeries();
   };
 }
 
@@ -198,4 +204,160 @@ function renderAddBakeryForm(db) {
   });
 
   return h("div", { class: "form-stack" }, [nameInput, addressInput, latInput, lngInput, hoursInput, submitBtn]);
+}
+
+// Rate-limited to respect Nominatim's usage policy (max ~1 request/second,
+// no API key — same free OSM geocoder the map already relies on).
+const GEOCODE_DELAY_MS = 1100;
+
+async function geocodeAddress(address) {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(address)}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (!Array.isArray(data) || data.length === 0) return null;
+  const lat = Number(data[0].lat);
+  const lng = Number(data[0].lon);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+function parseBulkLine(line) {
+  const [name, address, latStr, lngStr] = line.split("|").map((p) => (p ?? "").trim());
+  const lat = latStr ? Number(latStr) : null;
+  const lng = lngStr ? Number(lngStr) : null;
+  return {
+    name: name || "",
+    address: address || "",
+    lat: Number.isFinite(lat) ? lat : null,
+    lng: Number.isFinite(lng) ? lng : null,
+  };
+}
+
+function renderBulkAddForm(db) {
+  let existingNames = new Set();
+  let rows = [];
+
+  const textarea = h("textarea", { class: "input", rows: "6", placeholder: t("admin.bulkAddPlaceholder") });
+  const previewBtn = h("button", { class: "btn btn-secondary", type: "button" }, t("admin.bulkAddPreview"));
+  const commitBtn = h("button", { class: "btn btn-primary", type: "button" }, t("admin.bulkAddCommit"));
+  commitBtn.style.display = "none";
+  const statusEl = h("div", { class: "muted small" });
+  const tableEl = h("div", {});
+
+  const STATUS_LABEL_KEY = {
+    ok: "admin.bulkAddStatusOk",
+    duplicate: "admin.bulkAddStatusDuplicate",
+    not_found: "admin.bulkAddStatusNotFound",
+    invalid: "admin.bulkAddStatusInvalid",
+  };
+
+  function renderTable() {
+    clearChildren(tableEl);
+    for (const row of rows) {
+      const checkbox = h("input", { type: "checkbox" });
+      checkbox.checked = row.include;
+      checkbox.disabled = row.lat == null || row.lng == null;
+      checkbox.addEventListener("change", () => {
+        row.include = checkbox.checked;
+      });
+      tableEl.appendChild(
+        h("div", { class: "admin-row" }, [
+          checkbox,
+          h("div", {}, [
+            h("div", {}, row.name || "—"),
+            h("div", { class: "muted small" }, row.address || "—"),
+            h("div", { class: "muted small" }, row.lat != null ? `${row.lat.toFixed(5)}, ${row.lng.toFixed(5)}` : "—"),
+          ]),
+          h("div", { class: "small" }, t(STATUS_LABEL_KEY[row.status])),
+        ])
+      );
+    }
+  }
+
+  previewBtn.addEventListener("click", async () => {
+    const lines = textarea.value
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      toast(t("admin.bulkAddEmpty"), "error");
+      return;
+    }
+    previewBtn.disabled = true;
+    commitBtn.style.display = "none";
+    rows = [];
+    renderTable();
+
+    for (const [i, line] of lines.entries()) {
+      statusEl.textContent = t("admin.bulkAddGeocoding", { current: i + 1, total: lines.length });
+      const parsed = parseBulkLine(line);
+      const name = sanitizeText(parsed.name, LIMITS.bakeryNameMax);
+      const address = sanitizeText(parsed.address, LIMITS.addressMax);
+      if (!isNonEmpty(name) || !isNonEmpty(address)) {
+        rows.push({ name, address, lat: null, lng: null, status: "invalid", include: false });
+        renderTable();
+        continue;
+      }
+      let { lat, lng } = parsed;
+      if (lat == null || lng == null) {
+        try {
+          const geo = await geocodeAddress(address);
+          if (geo) {
+            lat = geo.lat;
+            lng = geo.lng;
+          }
+        } catch (e) {
+          // treated as not_found below
+        }
+        await new Promise((r) => setTimeout(r, GEOCODE_DELAY_MS));
+      }
+      const isDuplicate = existingNames.has(name.toLowerCase());
+      const status = lat == null || lng == null ? "not_found" : isDuplicate ? "duplicate" : "ok";
+      rows.push({ name, address, lat, lng, status, include: status === "ok" });
+      renderTable();
+    }
+
+    statusEl.textContent = "";
+    commitBtn.style.display = rows.some((r) => r.lat != null && r.lng != null) ? "" : "none";
+    previewBtn.disabled = false;
+  });
+
+  commitBtn.addEventListener("click", async () => {
+    const toAdd = rows.filter((r) => r.include && r.lat != null && r.lng != null);
+    if (toAdd.length === 0) {
+      toast(t("admin.bulkAddNoneSelected"), "error");
+      return;
+    }
+    commitBtn.disabled = true;
+    let ok = 0;
+    let fail = 0;
+    for (const row of toAdd) {
+      try {
+        await db.addBakeryDirect({ name: row.name, address: row.address, lat: row.lat, lng: row.lng, hours: "" });
+        ok++;
+      } catch (e) {
+        fail++;
+      }
+    }
+    toast(t("admin.bulkAddDone", { ok, fail }), fail > 0 ? "error" : "success");
+    rows = [];
+    renderTable();
+    commitBtn.style.display = "none";
+    textarea.value = "";
+    commitBtn.disabled = false;
+  });
+
+  const el = h("div", { class: "form-stack" }, [
+    textarea,
+    h("div", { class: "button-row" }, [previewBtn, commitBtn]),
+    statusEl,
+    tableEl,
+  ]);
+
+  return {
+    el,
+    setExisting(list) {
+      existingNames = new Set(list.map((b) => (b.name || "").toLowerCase()));
+    },
+  };
 }

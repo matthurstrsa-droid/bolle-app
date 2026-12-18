@@ -15,7 +15,7 @@ A from-scratch rebuild of the fastelavnsbolle-rating app originally built as a S
 - **Bakery dashboard**: once approved, an owner can update stock count, today's flavor, price, and opening hours, and set/manage a discount deal.
 - **Suggest a bakery**: the public can propose a new bakery; it goes live only after admin approval.
 - **Reporting/moderation**: a "Rapporter" button on reviews and bakeries files a report; the Admin tab lets you remove the content or dismiss the report.
-- **Admin tab** (hidden unless you're signed in as the configured admin account): approve/reject claims and suggestions, resolve reports, add a bakery directly.
+- **Admin tab** (hidden unless you're signed in as the configured admin account): approve/reject claims and suggestions, resolve reports, add a bakery directly, or bulk-add many at once by pasting a `Name | Address` list — addresses without coordinates are geocoded automatically via OpenStreetMap's free Nominatim service.
 - **Danish/English language toggle** (DA/EN buttons, top right): switches the whole UI instantly, no reload, persisted per device in `localStorage`. All UI copy lives in `js/i18n.js`; flavors are stored as stable ids (e.g. `hindbaer_vanilje`) so the same data renders correctly in either language.
 - **Rangliste tab**: a "Best Value" card (highest rating-per-krone among bakeries with 3+ reviews) and a "Top Bolle-Jægere" leaderboard of reviewers, with badges (First Bite, Scout, Veteran, Legend, Early Bird, Adventurer, Flavor Explorer).
 - **Profile** (👤 button, top right): nickname editing, your earned badges, and your wishlist.
