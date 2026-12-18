@@ -17,6 +17,25 @@ service cloud.firestore {
     function isBakeryOwner(bakeryId) {
       return isSignedIn() && get(/databases/$(database)/documents/bakeries/$(bakeryId)).data.ownerUid == request.auth.uid;
     }
+    // Optional-field helpers for deals/{bakeryId}, which can now hold a
+    // standard deal, a friendDeal, or both — .get(key, default) reads a
+    // possibly-absent field without the error dot-access would throw.
+    function validStandardDeal(data) {
+      return data.get('percentOff', null) == null || (
+        data.percentOff is int && data.percentOff > 0 && data.percentOff <= 50
+        && data.description is string && data.description.size() <= 140
+        && data.expiresAt is timestamp && data.expiresAt > request.time
+        && data.active is bool
+      );
+    }
+    function validFriendDeal(data) {
+      return data.get('friendDeal', null) == null || (
+        data.friendDeal.active is bool
+        && data.friendDeal.percentOff is int && data.friendDeal.percentOff > 0 && data.friendDeal.percentOff <= 50
+        && data.friendDeal.conditions is string && data.friendDeal.conditions.size() <= 140
+        && data.friendDeal.expiresAt is timestamp && data.friendDeal.expiresAt > request.time
+      );
+    }
 
     match /bakeries/{bakeryId} {
       // This applies per-document, but for a *query* (list), Firestore can
@@ -152,18 +171,61 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // One active deal per bakery, document id == bakeryId.
+    // One deal doc per bakery, document id == bakeryId — can hold a standard
+    // deal, a bring-a-friend deal (friendDeal), or both.
     match /deals/{bakeryId} {
       // resource == null: most bakeries have no deal doc at all yet — the
       // owner's "get my deal" check must see that as "none", not be denied.
+      allow read: if resource == null
+        || resource.data.active == true
+        || (resource.data.get('friendDeal', null) != null && resource.data.friendDeal.active == true)
+        || isBakeryOwner(bakeryId)
+        || isAdmin();
+      allow create, update: if isBakeryOwner(bakeryId)
+        && request.resource.data.bakeryId == bakeryId
+        && request.resource.data.updatedAt == request.time
+        && validStandardDeal(request.resource.data)
+        && validFriendDeal(request.resource.data);
+      allow delete: if false;
+    }
+
+    // One doc per referred user (doc id == refereeUid) so nobody can be
+    // referred twice or refer themselves. refereeHasReviewed starts false
+    // and can only be flipped once by the referee themselves (set right
+    // after their first successful review) — this is the one fact a
+    // friend-deal redemption can actually verify server-side: the referred
+    // friend engaged with the app, not merely that a link was created.
+    match /referrals/{refereeUid} {
+      allow read: if resource == null
+        || (isSignedIn() && (resource.data.refereeUid == request.auth.uid || resource.data.referrerUid == request.auth.uid))
+        || isAdmin();
+      allow create: if isSignedIn()
+        && request.auth.uid == refereeUid
+        && request.resource.data.refereeUid == refereeUid
+        && request.resource.data.referrerUid is string
+        && request.resource.data.referrerUid != refereeUid
+        && request.resource.data.refereeHasReviewed == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if isSignedIn() && request.auth.uid == refereeUid
+        && resource.data.refereeHasReviewed == false
+        && request.resource.data.refereeHasReviewed == true
+        && affectedKeys().hasOnly(['refereeHasReviewed']);
+      allow delete: if false;
+    }
+
+    // One secret-surprise doc per bakery, written by the owner — a hidden
+    // message that unlocks for a customer client-side once their own visit
+    // count to this bakery (= number of distinct days reviewed, since the
+    // review doc id is already one-per-user-per-bakery-per-day) hits
+    // unlockAfter. Not a secured redemption like deals/redemptions, so a
+    // public read is fine — the "surprise" is in the client not showing it
+    // until the count matches, not in hiding the message from Firestore.
+    match /secretNotes/{bakeryId} {
       allow read: if resource == null || resource.data.active == true || isBakeryOwner(bakeryId) || isAdmin();
       allow create, update: if isBakeryOwner(bakeryId)
         && request.resource.data.bakeryId == bakeryId
-        && request.resource.data.percentOff is int
-        && request.resource.data.percentOff > 0 && request.resource.data.percentOff <= 50
-        && request.resource.data.description is string && request.resource.data.description.size() <= 140
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
+        && request.resource.data.message is string && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 140
+        && request.resource.data.unlockAfter is int && request.resource.data.unlockAfter > 0 && request.resource.data.unlockAfter <= 100
         && request.resource.data.active is bool
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
@@ -176,17 +238,36 @@ service cloud.firestore {
       // resource == null: verifying a mistyped/invalid code must read back
       // as "not found", not a permission error.
       allow get: if resource == null || (isSignedIn()
-        && (resource.data.uid == request.auth.uid || isBakeryOwner(resource.data.bakeryId) || isAdmin()));
+        && (resource.data.uid == request.auth.uid
+          || resource.data.get('friendUid', null) == request.auth.uid
+          || isBakeryOwner(resource.data.bakeryId)
+          || isAdmin()));
       allow list: if false;
       allow create: if isSignedIn()
         && request.resource.data.uid == request.auth.uid
-        && exists(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId))
-        && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.active == true
-        && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.expiresAt > request.time
-        && request.resource.data.percentOff == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.percentOff
-        && request.resource.data.description == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.description
         && request.resource.data.redeemedAt == null
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId))
+        && (
+          (
+            request.resource.data.type == 'standard'
+            && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.active == true
+            && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.expiresAt > request.time
+            && request.resource.data.percentOff == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.percentOff
+            && request.resource.data.description == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.description
+          )
+          || (
+            request.resource.data.type == 'friend'
+            && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.friendDeal.active == true
+            && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.friendDeal.expiresAt > request.time
+            && request.resource.data.percentOff == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.friendDeal.percentOff
+            && request.resource.data.description == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.friendDeal.conditions
+            && request.resource.data.friendUid is string
+            && exists(/databases/$(database)/documents/referrals/$(request.resource.data.friendUid))
+            && get(/databases/$(database)/documents/referrals/$(request.resource.data.friendUid)).data.referrerUid == request.auth.uid
+            && get(/databases/$(database)/documents/referrals/$(request.resource.data.friendUid)).data.refereeHasReviewed == true
+          )
+        );
       allow update: if isBakeryOwner(resource.data.bakeryId)
         && resource.data.redeemedAt == null
         && request.resource.data.redeemedAt == request.time

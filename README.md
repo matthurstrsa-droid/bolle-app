@@ -1,4 +1,6 @@
-# BolleKort
+# FasteLovin
+
+(formerly BolleKort)
 
 A from-scratch rebuild of the fastelavnsbolle-rating app originally built as a Streamlit/Google-Sheets prototype. This version is a static HTML/JS web app backed by Firebase (Firestore + Storage + Auth), designed to be safe for a public launch with both bakeries and the general public using it.
 
@@ -20,6 +22,10 @@ A from-scratch rebuild of the fastelavnsbolle-rating app originally built as a S
 - **Wishlist**: heart-toggle a bakery from its map panel; manage the list from your profile.
 - **Queue timer**: "Stil dig i kø" on a bakery starts a drift-proof timer (stored in `localStorage`, derived from a real timestamp so it can't flicker or drift across sleep/backgrounding) shown as a floating bar; "Fik den!" pre-fills the wait time into a review.
 - **Discounts**: a bakery owner can publish a time-limited percent-off deal; the public "🏷️ Tilbud" button lists active deals and generates a one-time redemption code on request; the owner verifies/marks codes as used from their dashboard.
+- **Streaks & power days**: your profile shows a day-over-day review streak and a "Bolle Marathon" badge for reviewing 3+ times in one day — all computed client-side from your own reviews, no new data to maintain.
+- **Bring a friend**: every profile has a shareable referral link; once a referred friend rates their first bun, both of you unlock any bakery's bring-a-friend deal (a bundle-conditioned discount the bakery configures separately from its regular deal, e.g. "20% off 2 buns + 2 drinks").
+- **Bakery secret notes**: an owner can set a hidden message that pops up for a customer once their visit count to that bakery hits a chosen number — a surprise, not a public deal.
+- **Share cards**: after a review, an earned badge, or your own leaderboard rank, a "Del" button generates a vertical (9:16) image card and hands it to your phone's native share sheet (TikTok, Snapchat, Messages, …), or downloads it on desktop.
 
 ## Running it locally
 
@@ -48,6 +54,7 @@ js/app.js               Tab navigation + bootstrap
 js/map.js, feed.js, bakery-panel.js, bakery-claim.js, bakery-owner.js,
    review.js, suggest-bakery.js, report.js, admin.js, help.js   Feature modules
 js/badges.js, rankings.js, profile.js, queue.js, deals.js   v2 gamification modules
+js/share-card.js       v3: canvas-based share-card generation + Web Share API
 js/utils.js, identity.js, modal.js, auth-forms.js   Shared helpers
 js/i18n.js              Danish/English dictionaries, t(), language switch, flavor ids
 firestore.rules, storage.rules, firestore.indexes.json   Server-side rules

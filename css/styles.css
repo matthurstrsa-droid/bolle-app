@@ -1,20 +1,22 @@
 :root {
   color-scheme: light;
-  /* Winter Danish bakery: cream backdrop, lingonberry + caramel, a touch of frost. */
-  --bg: #fbf2e4;
-  --bg-frost: #eef4f1;
-  --card: #fffaf2;
-  --ink: #3a2414;
-  --muted: #8a6f58;
-  --accent: #bd2b49;
-  --accent-deep: #7c2038;
+  /* Whimsical hygge: bright cream backdrop, coral + teal + amber, less brown. */
+  --bg: #fdf6e8;
+  --bg-frost: #eaf6f3;
+  --card: #fffdf7;
+  --ink: #3a2a2e;
+  --muted: #8a7a72;
+  --accent: #d9534f;
+  --accent-deep: #b23a37;
   --accent-ink: #ffffff;
-  --accent-soft: #f7dde2;
-  --gold: #dd9f3c;
-  --cream-deep: #f1e1bf;
-  --border: #ecddbd;
-  --danger: #a6341f;
-  --success: #3f7a52;
+  --accent-soft: #fbdfe0;
+  --gold: #f2b134;
+  --cream-deep: #fbe8c4;
+  --border: #f3dfc0;
+  --danger: #c4453f;
+  --success: #2e9e8c;
+  --pink: #f28dab;
+  --teal: #2e9e8c;
   font-size: 16px;
 }
 
@@ -31,7 +33,7 @@ html, body {
 }
 
 h1, h2, h3, .app-title, .tab-title, .bakery-mini-title, .review-nickname {
-  font-family: "Fraunces", Georgia, serif;
+  font-family: "Baloo 2", "Fraunces", Georgia, serif;
 }
 
 /* ---- header ---- */
@@ -47,17 +49,17 @@ h1, h2, h3, .app-title, .tab-title, .bakery-mini-title, .review-nickname {
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.06);
 }
 .app-header::after {
-  /* A thin frosted/scalloped edge, like the top of a pastry case. */
+  /* A playful bunting/pennant edge (Scandi folk zigzag), not a formal scallop. */
   content: "";
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -6px;
-  height: 6px;
-  background-image: radial-gradient(circle at 6px 0, transparent 5px, var(--accent-deep) 5.5px);
-  background-size: 12px 12px;
+  bottom: -7px;
+  height: 7px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='8'%3E%3Cpolygon points='0,8 10,0 20,8' fill='%23f2b134'/%3E%3C/svg%3E");
+  background-size: 20px 8px;
   background-repeat: repeat-x;
-  opacity: 0.55;
+  opacity: 0.9;
 }
 
 .app-title { font-size: 1.4rem; font-weight: 700; letter-spacing: 0.2px; }
@@ -160,10 +162,10 @@ h1, h2, h3, .app-title, .tab-title, .bakery-mini-title, .review-nickname {
   border-radius: 50%;
   font-size: 18px;
   border: 2.5px solid #fff;
-  box-shadow: 0 2px 6px rgba(58, 36, 20, 0.35);
+  box-shadow: 0 2px 6px rgba(58, 36, 20, 0.25), 0 0 0 3px rgba(242, 177, 52, 0.45);
 }
-.bun-pin-stock { background: var(--success); }
-.bun-pin-soldout { background: var(--danger); filter: saturate(0.75); }
+.bun-pin-stock { background: var(--teal); }
+.bun-pin-soldout { background: var(--accent); filter: saturate(0.85); }
 .bun-pin-unknown { background: var(--muted); }
 
 .bakery-list { display: flex; flex-direction: column; gap: 10px; }
@@ -267,6 +269,13 @@ h1, h2, h3, .app-title, .tab-title, .bakery-mini-title, .review-nickname {
 }
 
 .badge-pill { display: block; }
+
+.streak-pill {
+  display: inline-block;
+  background: linear-gradient(135deg, var(--gold) 0%, var(--accent) 100%);
+  color: #fff;
+  font-weight: 800;
+}
 
 .redeem-code {
   font-family: "Fraunces", Georgia, serif;

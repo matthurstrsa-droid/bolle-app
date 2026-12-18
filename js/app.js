@@ -23,6 +23,16 @@ const queueBar = document.getElementById("queue-bar");
 let currentUser = null;
 let activeTab = "map";
 let cleanupFn = null;
+let referralChecked = false;
+
+function maybeRecordReferral(user) {
+  if (referralChecked || !user) return;
+  referralChecked = true;
+  const ref = new URLSearchParams(window.location.search).get("ref");
+  if (ref && ref !== user.uid) {
+    db.createReferral({ referrerUid: ref, refereeUid: user.uid }).catch(() => {});
+  }
+}
 
 function tabDefs() {
   const tabs = [
@@ -136,6 +146,7 @@ setInterval(renderQueueBar, 30000);
 
 db.initAuth((user) => {
   currentUser = user;
+  maybeRecordReferral(user);
   renderTabBar();
   if (!cleanupFn) switchTab(activeTab);
   else if (activeTab === "owner" || activeTab === "admin") switchTab(activeTab);

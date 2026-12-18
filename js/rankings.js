@@ -1,9 +1,10 @@
 import { h, clearChildren } from "./utils.js";
 import { t } from "./i18n.js";
 import { computeBadges, badgeLabel } from "./badges.js";
+import { createShareButton } from "./share-card.js";
 
 export function renderRankingsTab(container, ctx) {
-  const { db } = ctx;
+  const { db, currentUser } = ctx;
   clearChildren(container);
 
   const bestValueEl = h("div", {});
@@ -66,6 +67,7 @@ export function renderRankingsTab(container, ctx) {
       .slice(0, 20);
 
     for (const [i, hunter] of ranked.entries()) {
+      const isMe = currentUser && hunter.uid === currentUser.uid;
       huntersEl.appendChild(
         h("div", { class: "admin-row" }, [
           h("div", {}, [
@@ -73,6 +75,18 @@ export function renderRankingsTab(container, ctx) {
             h("div", { class: "muted small" }, t("rankings.reviewsSuffix", { n: hunter.count })),
             hunter.badges.length ? h("div", { class: "small" }, hunter.badges.map(badgeLabel).join("  ")) : null,
           ]),
+          isMe
+            ? h("div", { class: "button-row" }, [
+                createShareButton(
+                  {
+                    bakeryName: t("app.title"),
+                    badgeLabel: t("rankings.shareRankBadge", { rank: i + 1 }),
+                    tagline: t("share.rankTagline"),
+                  },
+                  t("rankings.shareRank")
+                ),
+              ])
+            : null,
         ])
       );
     }

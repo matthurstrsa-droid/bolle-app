@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fastelovin-static",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "9931"],
+      "port": 9931
+    }
+  ]
+}

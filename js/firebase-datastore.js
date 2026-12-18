@@ -28,6 +28,7 @@ import {
   runTransaction,
   serverTimestamp,
   Timestamp,
+  getCountFromServer,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage,
@@ -185,6 +186,18 @@ export default {
         "stats.avgPrice": priceTotal / count,
       });
     });
+
+    // Best-effort: if this user was referred and hasn't flipped their
+    // engagement flag yet, flip it now. Never block the review on this.
+    try {
+      const referralRef = doc(db, "referrals", uid);
+      const referralSnap = await getDoc(referralRef);
+      if (referralSnap.exists() && referralSnap.data().refereeHasReviewed === false) {
+        await updateDoc(referralRef, { refereeHasReviewed: true });
+      }
+    } catch (e) {
+      console.error("Kunne ikke opdatere referral-status", e);
+    }
 
     return { ok: true, updated };
   },
@@ -361,23 +374,48 @@ export default {
       )
     );
   },
+  // Bring-a-friend deals live in the same doc, nested under `friendDeal` —
+  // queried separately via a dot-path filter on that nested field.
+  subscribeActiveFriendDeals(cb) {
+    const q = query(collection(db, "deals"), where("friendDeal.active", "==", true));
+    return onSnapshot(q, (snap) =>
+      cb(
+        snap.docs
+          .map((d) => d.data())
+          .filter((deal) => deal.friendDeal)
+          .map((deal) => ({ bakeryId: deal.bakeryId, ...deal.friendDeal, expiresAt: toMillis(deal.friendDeal.expiresAt) }))
+          .filter((fd) => fd.expiresAt == null || fd.expiresAt > Date.now())
+      )
+    );
+  },
   async getDealForBakery(bakeryId) {
     const snap = await getDoc(doc(db, "deals", bakeryId));
-    return snap.exists() ? { ...snap.data(), expiresAt: toMillis(snap.data().expiresAt) } : null;
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      ...data,
+      expiresAt: toMillis(data.expiresAt),
+      friendDeal: data.friendDeal ? { ...data.friendDeal, expiresAt: toMillis(data.friendDeal.expiresAt) } : null,
+    };
   },
   async setBakeryDeal({ bakeryId, uid, percentOff, description, expiresAtMs }) {
     const bakeryRef = doc(db, "bakeries", bakeryId);
     const bakerySnap = await getDoc(bakeryRef);
     if (!bakerySnap.exists()) throw new Error(t("err.bakeryNotFound"));
     if (bakerySnap.data().ownerUid !== uid) throw new Error(t("err.notOwner"));
-    await setDoc(doc(db, "deals", bakeryId), {
-      bakeryId,
-      percentOff,
-      description,
-      expiresAt: Timestamp.fromMillis(expiresAtMs),
-      active: true,
-      updatedAt: serverTimestamp(),
-    });
+    // merge:true so this never clobbers an existing friendDeal on the same doc.
+    await setDoc(
+      doc(db, "deals", bakeryId),
+      {
+        bakeryId,
+        percentOff,
+        description,
+        expiresAt: Timestamp.fromMillis(expiresAtMs),
+        active: true,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
     return { ok: true };
   },
   async deactivateDeal({ bakeryId, uid }) {
@@ -391,6 +429,35 @@ export default {
     await updateDoc(doc(db, "deals", bakeryId), { active: false, updatedAt: serverTimestamp() });
     return { ok: true };
   },
+  async setFriendDeal({ bakeryId, uid, percentOff, conditions, expiresAtMs }) {
+    const bakeryRef = doc(db, "bakeries", bakeryId);
+    const bakerySnap = await getDoc(bakeryRef);
+    if (!bakerySnap.exists()) throw new Error(t("err.bakeryNotFound"));
+    if (bakerySnap.data().ownerUid !== uid) throw new Error(t("err.notOwner"));
+    // merge:true so this never clobbers an existing standard deal on the same doc.
+    await setDoc(
+      doc(db, "deals", bakeryId),
+      {
+        bakeryId,
+        friendDeal: {
+          percentOff,
+          conditions,
+          expiresAt: Timestamp.fromMillis(expiresAtMs),
+          active: true,
+        },
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { ok: true };
+  },
+  async deactivateFriendDeal({ bakeryId, uid }) {
+    const bakeryRef = doc(db, "bakeries", bakeryId);
+    const bakerySnap = await getDoc(bakeryRef);
+    if (!bakerySnap.exists() || bakerySnap.data().ownerUid !== uid) throw new Error(t("err.notOwner"));
+    await updateDoc(doc(db, "deals", bakeryId), { "friendDeal.active": false, updatedAt: serverTimestamp() });
+    return { ok: true };
+  },
   async redeemDeal({ uid, bakeryId }) {
     const deal = await this.getDealForBakery(bakeryId);
     if (!deal || !deal.active || (deal.expiresAt != null && deal.expiresAt <= Date.now())) {
@@ -398,6 +465,7 @@ export default {
     }
     const code = randomCode(8);
     await setDoc(doc(db, "redemptions", code), {
+      type: "standard",
       uid,
       bakeryId,
       percentOff: deal.percentOff,
@@ -407,6 +475,25 @@ export default {
     });
     return { code, percentOff: deal.percentOff, description: deal.description };
   },
+  async redeemFriendDeal({ uid, bakeryId, friendUid }) {
+    const deal = await this.getDealForBakery(bakeryId);
+    const fd = deal?.friendDeal;
+    if (!fd || !fd.active || (fd.expiresAt != null && fd.expiresAt <= Date.now())) {
+      throw new Error(t("err.dealGone"));
+    }
+    const code = randomCode(8);
+    await setDoc(doc(db, "redemptions", code), {
+      type: "friend",
+      uid,
+      bakeryId,
+      friendUid,
+      percentOff: fd.percentOff,
+      description: fd.conditions,
+      redeemedAt: null,
+      createdAt: serverTimestamp(),
+    });
+    return { code, percentOff: fd.percentOff, description: fd.conditions };
+  },
   async verifyRedemption(code) {
     const snap = await getDoc(doc(db, "redemptions", code));
     if (!snap.exists()) return null;
@@ -415,6 +502,69 @@ export default {
   },
   async markRedeemed(code) {
     await updateDoc(doc(db, "redemptions", code), { redeemedAt: serverTimestamp() });
+    return { ok: true };
+  },
+
+  // ---- v2: bring-a-friend referrals ----
+  subscribeMyReferrals(uid, cb) {
+    const q = query(collection(db, "referrals"), where("referrerUid", "==", uid));
+    return onSnapshot(q, (snap) => cb(snap.docs.map((d) => d.data())));
+  },
+  async getReferralForReferee(refereeUid) {
+    const snap = await getDoc(doc(db, "referrals", refereeUid));
+    return snap.exists() ? snap.data() : null;
+  },
+  async createReferral({ referrerUid, refereeUid }) {
+    if (!referrerUid || referrerUid === refereeUid) return { ok: false };
+    const refereeRef = doc(db, "referrals", refereeUid);
+    const existing = await getDoc(refereeRef);
+    if (existing.exists()) return { ok: false };
+    await setDoc(refereeRef, {
+      referrerUid,
+      refereeUid,
+      refereeHasReviewed: false,
+      createdAt: serverTimestamp(),
+    });
+    return { ok: true };
+  },
+
+  // ---- v3: bakery secret-note easter eggs ----
+  // "Visits" = distinct calendar days this uid has reviewed this bakery,
+  // which is exactly the number of review docs matching (uid, bakeryId) —
+  // the review doc id already collapses same-day resubmissions to one doc.
+  async getVisitCount(uid, bakeryId) {
+    const q = query(
+      collection(db, "reviews"),
+      where("uid", "==", uid),
+      where("bakeryId", "==", bakeryId),
+      where("reported", "==", false)
+    );
+    const snap = await getCountFromServer(q);
+    return snap.data().count;
+  },
+  async getSecretNoteForBakery(bakeryId) {
+    const snap = await getDoc(doc(db, "secretNotes", bakeryId));
+    return snap.exists() ? snap.data() : null;
+  },
+  async setSecretNote({ bakeryId, uid, message, unlockAfter }) {
+    const bakeryRef = doc(db, "bakeries", bakeryId);
+    const bakerySnap = await getDoc(bakeryRef);
+    if (!bakerySnap.exists()) throw new Error(t("err.bakeryNotFound"));
+    if (bakerySnap.data().ownerUid !== uid) throw new Error(t("err.notOwner"));
+    await setDoc(doc(db, "secretNotes", bakeryId), {
+      bakeryId,
+      message,
+      unlockAfter,
+      active: true,
+      updatedAt: serverTimestamp(),
+    });
+    return { ok: true };
+  },
+  async deactivateSecretNote({ bakeryId, uid }) {
+    const bakeryRef = doc(db, "bakeries", bakeryId);
+    const bakerySnap = await getDoc(bakeryRef);
+    if (!bakerySnap.exists() || bakerySnap.data().ownerUid !== uid) throw new Error(t("err.notOwner"));
+    await updateDoc(doc(db, "secretNotes", bakeryId), { active: false, updatedAt: serverTimestamp() });
     return { ok: true };
   },
 };

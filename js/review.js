@@ -3,6 +3,7 @@ import { openModal, closeModal } from "./modal.js";
 import { getNickname, setNickname } from "./identity.js";
 import { LIMITS, ENABLE_PHOTOS } from "./config.js";
 import { t, FLAVOR_IDS, flavorLabel } from "./i18n.js";
+import { createShareButton } from "./share-card.js";
 
 export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
   let rating = 3;
@@ -155,9 +156,22 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
         waitMinutes: wait,
         photoFile,
       });
-      toast(result.updated ? t("review.updated") : t("review.thanks"), "success");
       closeModal();
       onDone?.();
+
+      const unlocked = await checkSecretNoteUnlock(db, currentUser.uid, bakery.id).catch(() => null);
+      const shareOpts = {
+        bakeryName: bakery.name,
+        rating,
+        badgeLabel: unlocked ? t("review.secretUnlockBadge") : null,
+        tagline: t("share.reviewTagline"),
+      };
+      if (unlocked) {
+        openSecretUnlockModal(bakery.name, unlocked.message, shareOpts);
+      } else {
+        toast(result.updated ? t("review.updated") : t("review.thanks"), "success");
+        openShareModal(shareOpts);
+      }
     } catch (e) {
       toast(e.message || t("review.submitError"), "error");
       submitBtn.disabled = false;
@@ -166,4 +180,28 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
   });
 
   openModal(t("review.title"), body);
+}
+
+async function checkSecretNoteUnlock(db, uid, bakeryId) {
+  const note = await db.getSecretNoteForBakery(bakeryId);
+  if (!note || !note.active) return null;
+  const count = await db.getVisitCount(uid, bakeryId);
+  return count === note.unlockAfter ? note : null;
+}
+
+function openSecretUnlockModal(bakeryName, message, shareOpts) {
+  const body = h("div", { class: "form-stack" }, [
+    h("div", { class: "bakery-mini-title" }, bakeryName),
+    h("p", {}, message),
+    createShareButton(shareOpts, t("review.shareButton")),
+  ]);
+  openModal(t("review.secretUnlockTitle"), body);
+}
+
+function openShareModal(shareOpts) {
+  const body = h("div", { class: "form-stack" }, [
+    h("p", { class: "muted" }, t("share.reviewPrompt")),
+    createShareButton(shareOpts, t("review.shareButton")),
+  ]);
+  openModal(t("share.title"), body);
 }

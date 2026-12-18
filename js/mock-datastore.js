@@ -35,8 +35,10 @@ const state = {
   reports: new Map(),
   ownerAccounts: new Map(), // email -> {uid, password}
   wishlist: new Map(), // `${uid}_${bakeryId}` -> {uid, bakeryId, createdAt}
-  deals: new Map(), // bakeryId -> {bakeryId, percentOff, description, expiresAt, active, updatedAt}
-  redemptions: new Map(), // code -> {uid, bakeryId, percentOff, description, createdAt, redeemedAt}
+  deals: new Map(), // bakeryId -> {bakeryId, percentOff, description, expiresAt, active, updatedAt, friendDeal?}
+  redemptions: new Map(), // code -> {type, uid, bakeryId, friendUid?, percentOff, description, createdAt, redeemedAt}
+  referrals: new Map(), // refereeUid -> {referrerUid, refereeUid, refereeHasReviewed, createdAt}
+  secretNotes: new Map(), // bakeryId -> {bakeryId, message, unlockAfter, active, updatedAt}
 };
 
 function seed() {
@@ -109,6 +111,8 @@ const listeners = {
   myReviews: new Map(), // uid -> Set
   wishlist: new Map(), // uid -> Set
   deals: new Set(),
+  friendDeals: new Set(),
+  referrals: new Map(), // referrerUid -> Set
 };
 
 function notify(set, payload) {
@@ -155,6 +159,21 @@ function publishDeals() {
   const now = Date.now();
   const list = [...state.deals.values()].filter((d) => d.active && (d.expiresAt == null || d.expiresAt > now));
   notify(listeners.deals, list);
+}
+
+function publishFriendDeals() {
+  const now = Date.now();
+  const list = [...state.deals.values()]
+    .filter((d) => d.friendDeal?.active && (d.friendDeal.expiresAt == null || d.friendDeal.expiresAt > now))
+    .map((d) => ({ bakeryId: d.bakeryId, ...d.friendDeal }));
+  notify(listeners.friendDeals, list);
+}
+
+function publishReferrals(referrerUid) {
+  const set = listeners.referrals.get(referrerUid);
+  if (!set) return;
+  const list = [...state.referrals.values()].filter((r) => r.referrerUid === referrerUid);
+  notify(set, list);
 }
 
 function publishClaims() {
@@ -272,6 +291,13 @@ export default {
     publishReviewsForBakery(bakeryId);
     publishBakeries();
     publishMyReviews(uid);
+
+    const referral = state.referrals.get(uid);
+    if (referral && !referral.refereeHasReviewed) {
+      referral.refereeHasReviewed = true;
+      publishReferrals(referral.referrerUid);
+    }
+
     return { ok: true, updated: !!existing };
   },
   hasReviewedToday(uid, bakeryId) {
@@ -472,7 +498,9 @@ export default {
     const bakery = state.bakeries.get(bakeryId);
     if (!bakery) throw new Error(t("err.bakeryNotFound"));
     if (bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    const existing = state.deals.get(bakeryId) || {};
     state.deals.set(bakeryId, {
+      ...existing,
       bakeryId,
       percentOff,
       description,
@@ -492,6 +520,27 @@ export default {
     publishDeals();
     return { ok: true };
   },
+  async setFriendDeal({ bakeryId, uid, percentOff, conditions, expiresAtMs }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery) throw new Error(t("err.bakeryNotFound"));
+    if (bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    const existing = state.deals.get(bakeryId) || { bakeryId };
+    existing.friendDeal = { percentOff, conditions, expiresAt: expiresAtMs, active: true };
+    existing.updatedAt = Date.now();
+    state.deals.set(bakeryId, existing);
+    publishFriendDeals();
+    return { ok: true };
+  },
+  async deactivateFriendDeal({ bakeryId, uid }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery || bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    const deal = state.deals.get(bakeryId);
+    if (deal?.friendDeal) deal.friendDeal.active = false;
+    publishFriendDeals();
+    return { ok: true };
+  },
   async redeemDeal({ uid, bakeryId }) {
     await delay();
     const deal = state.deals.get(bakeryId);
@@ -500,6 +549,7 @@ export default {
     }
     const code = randomCode(8);
     state.redemptions.set(code, {
+      type: "standard",
       uid,
       bakeryId,
       percentOff: deal.percentOff,
@@ -509,6 +559,26 @@ export default {
     });
     return { code, percentOff: deal.percentOff, description: deal.description };
   },
+  async redeemFriendDeal({ uid, bakeryId, friendUid }) {
+    await delay();
+    const deal = state.deals.get(bakeryId);
+    const fd = deal?.friendDeal;
+    if (!fd || !fd.active || (fd.expiresAt != null && fd.expiresAt <= Date.now())) {
+      throw new Error(t("err.dealGone"));
+    }
+    const code = randomCode(8);
+    state.redemptions.set(code, {
+      type: "friend",
+      uid,
+      bakeryId,
+      friendUid,
+      percentOff: fd.percentOff,
+      description: fd.conditions,
+      redeemedAt: null,
+      createdAt: Date.now(),
+    });
+    return { code, percentOff: fd.percentOff, description: fd.conditions };
+  },
   async verifyRedemption(code) {
     await delay();
     return state.redemptions.get(code) || null;
@@ -517,6 +587,58 @@ export default {
     await delay();
     const r = state.redemptions.get(code);
     if (r) r.redeemedAt = Date.now();
+    return { ok: true };
+  },
+
+  // ---- v2: bring-a-friend referrals ----
+  subscribeMyReferrals(uid, cb) {
+    if (!listeners.referrals.has(uid)) listeners.referrals.set(uid, new Set());
+    const set = listeners.referrals.get(uid);
+    set.add(cb);
+    publishReferrals(uid);
+    return () => set.delete(cb);
+  },
+  subscribeActiveFriendDeals(cb) {
+    listeners.friendDeals.add(cb);
+    publishFriendDeals();
+    return () => listeners.friendDeals.delete(cb);
+  },
+  async getReferralForReferee(refereeUid) {
+    await delay();
+    return state.referrals.get(refereeUid) || null;
+  },
+  async createReferral({ referrerUid, refereeUid }) {
+    await delay();
+    if (!referrerUid || referrerUid === refereeUid) return { ok: false };
+    if (state.referrals.has(refereeUid)) return { ok: false };
+    state.referrals.set(refereeUid, { referrerUid, refereeUid, refereeHasReviewed: false, createdAt: Date.now() });
+    publishReferrals(referrerUid);
+    return { ok: true };
+  },
+
+  // ---- v3: bakery secret-note easter eggs ----
+  async getVisitCount(uid, bakeryId) {
+    await delay();
+    return [...state.reviews.values()].filter((r) => r.uid === uid && r.bakeryId === bakeryId && !r.reported).length;
+  },
+  async getSecretNoteForBakery(bakeryId) {
+    await delay();
+    return state.secretNotes.get(bakeryId) || null;
+  },
+  async setSecretNote({ bakeryId, uid, message, unlockAfter }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery) throw new Error(t("err.bakeryNotFound"));
+    if (bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    state.secretNotes.set(bakeryId, { bakeryId, message, unlockAfter, active: true, updatedAt: Date.now() });
+    return { ok: true };
+  },
+  async deactivateSecretNote({ bakeryId, uid }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery || bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    const note = state.secretNotes.get(bakeryId);
+    if (note) note.active = false;
     return { ok: true };
   },
 };
