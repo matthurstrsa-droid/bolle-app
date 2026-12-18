@@ -25,8 +25,10 @@ import {
   orderBy,
   limit,
   onSnapshot,
+  getDocs,
   runTransaction,
   serverTimestamp,
+  increment,
   Timestamp,
   getCountFromServer,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -176,6 +178,7 @@ export default {
         comment,
         waitMinutes: waitMinutes ?? null,
         photoUrl: photoUrl ?? reviewSnap.data()?.photoUrl ?? null,
+        likeCount: reviewSnap.data()?.likeCount ?? 0,
         reported: false,
         createdAt: reviewSnap.exists() ? reviewSnap.data().createdAt : serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -333,6 +336,17 @@ export default {
     });
     return { ok: true, id: bakeryRef.id };
   },
+  async deleteBakery(bakeryId) {
+    const reviewsQ = query(collection(db, "reviews"), where("bakeryId", "==", bakeryId));
+    const reviewDocs = await getDocs(reviewsQ);
+    for (const d of reviewDocs.docs) {
+      await deleteDoc(d.ref);
+    }
+    await deleteDoc(doc(db, "deals", bakeryId)).catch(() => {});
+    await deleteDoc(doc(db, "secretNotes", bakeryId)).catch(() => {});
+    await deleteDoc(doc(db, "bakeries", bakeryId));
+    return { ok: true };
+  },
 
   // ---- v2: badges ----
   subscribeMyReviews(uid, cb) {
@@ -387,6 +401,24 @@ export default {
           .filter((fd) => fd.expiresAt == null || fd.expiresAt > Date.now())
       )
     );
+  },
+
+  // ---- v4: photo likes ----
+  subscribeMyLikes(uid, cb) {
+    const q = query(collection(db, "likes"), where("uid", "==", uid));
+    return onSnapshot(q, (snap) => cb(snap.docs.map((d) => d.data().reviewId)));
+  },
+  async setReviewLiked(reviewId, uid, liked) {
+    const likeRef = doc(db, "likes", `${reviewId}_${uid}`);
+    const reviewRef = doc(db, "reviews", reviewId);
+    if (liked) {
+      await setDoc(likeRef, { reviewId, uid, createdAt: serverTimestamp() });
+      await updateDoc(reviewRef, { likeCount: increment(1) });
+    } else {
+      await deleteDoc(likeRef);
+      await updateDoc(reviewRef, { likeCount: increment(-1) });
+    }
+    return { ok: true };
   },
   async getDealForBakery(bakeryId) {
     const snap = await getDoc(doc(db, "deals", bakeryId));

@@ -79,7 +79,7 @@ service cloud.firestore {
           && request.resource.data.stats.avgPrice >= 0
           && request.resource.data.stats.avgPrice <= 500
         );
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /reviews/{reviewId} {
@@ -101,6 +101,7 @@ service cloud.firestore {
         && request.resource.data.comment is string && request.resource.data.comment.size() <= 280
         && (request.resource.data.waitMinutes == null || (request.resource.data.waitMinutes is number && request.resource.data.waitMinutes >= 0 && request.resource.data.waitMinutes <= 180))
         && request.resource.data.reported == false
+        && request.resource.data.likeCount == 0
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
@@ -117,7 +118,23 @@ service cloud.firestore {
           && request.resource.data.reported == resource.data.reported
           && request.resource.data.updatedAt == request.time
         )
-        || (isAdmin() && affectedKeys().hasOnly(['reported']));
+        || (isAdmin() && affectedKeys().hasOnly(['reported']))
+        || (
+          // Like/unlike: the one-like-per-user cap is enforced by the
+          // `likes/{reviewId}_{uid}` doc below, not here — this only bounds
+          // a single write to move the count by exactly 1 in either
+          // direction (and never below 0), same trade-off as the bakery
+          // stats increment above (no Cloud Functions means no atomic
+          // read-combine-with-another-collection check). `.get(.., 0)`
+          // treats a review written before this field existed as starting
+          // from 0, same as the friendDeal lookup below.
+          isSignedIn()
+          && affectedKeys().hasOnly(['likeCount'])
+          && request.resource.data.likeCount is int
+          && request.resource.data.likeCount >= 0
+          && (request.resource.data.likeCount == resource.data.get('likeCount', 0) + 1
+              || request.resource.data.likeCount == resource.data.get('likeCount', 0) - 1)
+        );
       allow delete: if isAdmin();
     }
 
@@ -186,7 +203,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && validStandardDeal(request.resource.data)
         && validFriendDeal(request.resource.data);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // One doc per referred user (doc id == refereeUid) so nobody can be
@@ -228,7 +245,7 @@ service cloud.firestore {
         && request.resource.data.unlockAfter is int && request.resource.data.unlockAfter > 0 && request.resource.data.unlockAfter <= 100
         && request.resource.data.active is bool
         && request.resource.data.updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // Nickname reservations: doc id is the lowercased/trimmed nickname.
@@ -245,6 +262,22 @@ service cloud.firestore {
         && request.resource.data.nickname is string
         && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 24
         && request.resource.data.updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // One like per user per review: doc id is `${reviewId}_${uid}`, so a
+    // second like attempt by the same user is structurally an update to an
+    // already-"created" doc, not a second create — the same id-encodes-the-
+    // uniqueness trick as nicknames above, just without needing a lowercased
+    // key since both halves are already-trusted ids.
+    match /likes/{likeId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.auth.uid == request.resource.data.uid
+        && likeId == (request.resource.data.reviewId + '_' + request.auth.uid)
+        && exists(/databases/$(database)/documents/reviews/$(request.resource.data.reviewId))
+        && request.resource.data.createdAt == request.time;
       allow update: if false;
       allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
     }

@@ -40,6 +40,7 @@ const state = {
   referrals: new Map(), // refereeUid -> {referrerUid, refereeUid, refereeHasReviewed, createdAt}
   secretNotes: new Map(), // bakeryId -> {bakeryId, message, unlockAfter, active, updatedAt}
   nicknames: new Map(), // normalized key -> {uid, nickname}
+  likes: new Map(), // `${reviewId}_${uid}` -> {reviewId, uid, createdAt}
 };
 
 function seed() {
@@ -94,6 +95,7 @@ function seed() {
     comment: "Super luftig og ikke for sød. Kom tidligt, de sælger hurtigt ud!",
     waitMinutes: 5,
     photoUrl: null,
+    likeCount: 0,
     reported: false,
     createdAt: Date.now() - 1000 * 60 * 90,
     updatedAt: Date.now() - 1000 * 60 * 90,
@@ -114,6 +116,7 @@ const listeners = {
   deals: new Set(),
   friendDeals: new Set(),
   referrals: new Map(), // referrerUid -> Set
+  myLikes: new Map(), // uid -> Set
 };
 
 function notify(set, payload) {
@@ -146,6 +149,13 @@ function publishMyReviews(uid) {
   const set = listeners.myReviews.get(uid);
   if (!set) return;
   const list = [...state.reviews.values()].filter((r) => r.uid === uid && !r.reported);
+  notify(set, list);
+}
+
+function publishMyLikes(uid) {
+  const set = listeners.myLikes.get(uid);
+  if (!set) return;
+  const list = [...state.likes.values()].filter((l) => l.uid === uid).map((l) => l.reviewId);
   notify(set, list);
 }
 
@@ -269,6 +279,7 @@ export default {
       comment,
       waitMinutes: waitMinutes ?? null,
       photoUrl: photoUrl ?? existing?.photoUrl ?? null,
+      likeCount: existing?.likeCount ?? 0,
       reported: false,
       createdAt: existing?.createdAt ?? Date.now(),
       updatedAt: Date.now(),
@@ -448,6 +459,18 @@ export default {
     publishBakeries();
     return { ok: true, id };
   },
+  async deleteBakery(bakeryId) {
+    await delay();
+    for (const [reviewId, review] of state.reviews) {
+      if (review.bakeryId === bakeryId) state.reviews.delete(reviewId);
+    }
+    state.deals.delete(bakeryId);
+    state.secretNotes.delete(bakeryId);
+    state.bakeries.delete(bakeryId);
+    publishFeed();
+    publishBakeries();
+    return { ok: true };
+  },
 
   // ---- v2: badges ----
   subscribeMyReviews(uid, cb) {
@@ -603,6 +626,35 @@ export default {
     listeners.friendDeals.add(cb);
     publishFriendDeals();
     return () => listeners.friendDeals.delete(cb);
+  },
+
+  // ---- v4: photo likes ----
+  subscribeMyLikes(uid, cb) {
+    if (!listeners.myLikes.has(uid)) listeners.myLikes.set(uid, new Set());
+    const set = listeners.myLikes.get(uid);
+    set.add(cb);
+    publishMyLikes(uid);
+    return () => set.delete(cb);
+  },
+  async setReviewLiked(reviewId, uid, liked) {
+    await delay();
+    const review = state.reviews.get(reviewId);
+    if (!review) return { ok: true };
+    const key = `${reviewId}_${uid}`;
+    if (liked) {
+      if (state.likes.has(key)) return { ok: true };
+      state.likes.set(key, { reviewId, uid, createdAt: Date.now() });
+      review.likeCount = (review.likeCount || 0) + 1;
+    } else {
+      if (!state.likes.has(key)) return { ok: true };
+      state.likes.delete(key);
+      review.likeCount = Math.max(0, (review.likeCount || 0) - 1);
+    }
+    publishFeed();
+    publishReviewsForBakery(review.bakeryId);
+    publishMyReviews(review.uid);
+    publishMyLikes(uid);
+    return { ok: true };
   },
   async getReferralForReferee(refereeUid) {
     await delay();

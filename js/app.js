@@ -6,6 +6,7 @@ import { renderFeedTab } from "./feed.js";
 import { renderRankingsTab } from "./rankings.js";
 import { renderBakeryOwnerTab } from "./bakery-owner.js";
 import { renderHelpTab } from "./help.js";
+import { renderMeTab } from "./me.js";
 import { renderAdminTab } from "./admin.js";
 import { ADMIN_UID } from "./config.js";
 import { t, getLang, setLang } from "./i18n.js";
@@ -40,6 +41,7 @@ function tabDefs() {
     { id: "map", label: t("tab.map") },
     { id: "feed", label: t("tab.feed") },
     { id: "rankings", label: t("tab.rangliste") },
+    { id: "me", label: t("tab.me") },
     { id: "owner", label: t("tab.owner") },
     { id: "help", label: t("tab.help") },
   ];
@@ -142,6 +144,7 @@ function switchTab(tabId) {
   if (tabId === "map") cleanupFn = renderMapTab(tabContent, ctx);
   else if (tabId === "feed") cleanupFn = renderFeedTab(tabContent, ctx);
   else if (tabId === "rankings") cleanupFn = renderRankingsTab(tabContent, ctx);
+  else if (tabId === "me") cleanupFn = renderMeTab(tabContent, ctx);
   else if (tabId === "owner") cleanupFn = renderBakeryOwnerTab(tabContent, ctx);
   else if (tabId === "help") cleanupFn = renderHelpTab(tabContent, ctx);
   else if (tabId === "admin") cleanupFn = renderAdminTab(tabContent, ctx);

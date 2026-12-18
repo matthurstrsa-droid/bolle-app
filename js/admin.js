@@ -11,6 +11,7 @@ export function renderAdminTab(container, ctx) {
   const reportsEl = h("div", {});
   const addBakeryEl = renderAddBakeryForm(db);
   const bulkAdd = renderBulkAddForm(db);
+  const manageBakeriesEl = h("div", {});
 
   container.append(
     h("h2", { class: "tab-title" }, t("admin.title")),
@@ -24,13 +25,18 @@ export function renderAdminTab(container, ctx) {
     addBakeryEl,
     h("h3", {}, t("admin.bulkAddHeading")),
     h("p", { class: "muted small" }, t("admin.bulkAddIntro")),
-    bulkAdd.el
+    bulkAdd.el,
+    h("h3", {}, t("admin.manageBakeries")),
+    manageBakeriesEl
   );
 
   const unsubClaims = db.subscribePendingClaims((claims) => renderClaims(claimsEl, db, claims));
   const unsubSugg = db.subscribePendingSuggestions((suggestions) => renderSuggestions(suggestionsEl, db, suggestions));
   const unsubReports = db.subscribeOpenReports((reports) => renderReports(reportsEl, db, reports));
-  const unsubBakeries = db.subscribeBakeries((list) => bulkAdd.setExisting(list));
+  const unsubBakeries = db.subscribeBakeries((list) => {
+    bulkAdd.setExisting(list);
+    renderManageBakeries(manageBakeriesEl, db, list);
+  });
 
   return () => {
     unsubClaims();
@@ -38,6 +44,41 @@ export function renderAdminTab(container, ctx) {
     unsubReports();
     unsubBakeries();
   };
+}
+
+function renderManageBakeries(el, db, bakeries) {
+  clearChildren(el);
+  if (bakeries.length === 0) {
+    el.appendChild(h("p", { class: "muted" }, t("admin.noBakeries")));
+    return;
+  }
+  for (const b of bakeries) {
+    const deleteBtn = h("button", { class: "btn btn-danger small" }, t("admin.deleteBakery"));
+    let confirming = false;
+    deleteBtn.addEventListener("click", async () => {
+      if (!confirming) {
+        confirming = true;
+        deleteBtn.textContent = t("admin.deleteBakeryConfirm");
+        return;
+      }
+      deleteBtn.disabled = true;
+      try {
+        await db.deleteBakery(b.id);
+        toast(t("admin.bakeryDeleted"), "success");
+      } catch (e) {
+        toast(e.message || t("admin.actionError"), "error");
+        deleteBtn.disabled = false;
+        confirming = false;
+        deleteBtn.textContent = t("admin.deleteBakery");
+      }
+    });
+    el.appendChild(
+      h("div", { class: "admin-row" }, [
+        h("div", {}, [h("div", {}, b.name), h("div", { class: "muted small" }, b.address)]),
+        h("div", { class: "button-row" }, [deleteBtn]),
+      ])
+    );
+  }
 }
 
 function renderClaims(el, db, claims) {

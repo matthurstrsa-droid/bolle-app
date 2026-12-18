@@ -27,6 +27,8 @@ A from-scratch rebuild of the fastelavnsbolle-rating app originally built as a S
 - **Bring a friend**: every profile has a shareable referral link; once a referred friend rates their first bun, both of you unlock any bakery's bring-a-friend deal (a bundle-conditioned discount the bakery configures separately from its regular deal, e.g. "20% off 2 buns + 2 drinks").
 - **Bakery secret notes**: an owner can set a hidden message that pops up for a customer once their visit count to that bakery hits a chosen number — a surprise, not a public deal.
 - **Share cards**: after a review, an earned badge, or your own leaderboard rank, a "Del" button generates a vertical (9:16) image card and hands it to your phone's native share sheet (TikTok, Snapchat, Messages, …), or downloads it on desktop.
+- **Photo likes**: any signed-in user can like a review photo in the feed (❤️ toggle with a visible count); one like per user per review is enforced structurally by Firestore rules, not just the UI.
+- **Me tab**: a personal stats page — how many buns you've rated, how many bakeries you've visited, your earned badges, and your own photos sorted by like count.
 
 ## Running it locally
 
