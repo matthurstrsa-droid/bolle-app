@@ -12,6 +12,7 @@ import { t, getLang, setLang } from "./i18n.js";
 import { openProfileModal } from "./profile.js";
 import { getActiveQueue, clearQueue, elapsedMinutes } from "./queue.js";
 import { openReviewForm } from "./review.js";
+import { startHeaderWave } from "./header-wave.js";
 
 const tabContent = document.getElementById("tab-content");
 const tabBar = document.getElementById("tab-bar");
@@ -154,6 +155,8 @@ profileBtn.addEventListener("click", () => {
 renderLangBar();
 renderNicknameBar();
 renderQueueBar();
+const headerWaveCanvas = document.getElementById("header-wave");
+if (headerWaveCanvas) startHeaderWave(headerWaveCanvas);
 window.addEventListener("fb:queueChanged", renderQueueBar);
 setInterval(renderQueueBar, 30000);
 

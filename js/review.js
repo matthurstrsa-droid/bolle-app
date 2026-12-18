@@ -1,9 +1,10 @@
-import { h, toast, sanitizeText, isNonEmpty, clampStep, compressImage } from "./utils.js";
+import { h, toast, sanitizeText, isNonEmpty, clampStep, compressImage, revealText } from "./utils.js";
 import { openModal, closeModal } from "./modal.js";
 import { getNickname, claimNickname } from "./identity.js";
 import { LIMITS, ENABLE_PHOTOS } from "./config.js";
 import { t, FLAVOR_IDS, flavorLabel } from "./i18n.js";
 import { createShareButton } from "./share-card.js";
+import { burstConfettiFrom } from "./confetti.js";
 
 export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
   let rating = 3;
@@ -167,6 +168,7 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
         waitMinutes: wait,
         photoFile,
       });
+      burstConfettiFrom(submitBtn);
       closeModal();
       onDone?.();
 
@@ -201,12 +203,15 @@ async function checkSecretNoteUnlock(db, uid, bakeryId) {
 }
 
 function openSecretUnlockModal(bakeryName, message, shareOpts) {
+  const celebrateEl = h("h3", {});
   const body = h("div", { class: "form-stack" }, [
+    celebrateEl,
     h("div", { class: "bakery-mini-title" }, bakeryName),
     h("p", {}, message),
     createShareButton(shareOpts, t("review.shareButton")),
   ]);
   openModal(t("review.secretUnlockTitle"), body);
+  revealText(celebrateEl, t("review.secretUnlockCelebrate"));
 }
 
 function openShareModal(shareOpts) {

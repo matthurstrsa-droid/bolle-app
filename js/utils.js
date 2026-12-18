@@ -29,6 +29,21 @@ export function clearChildren(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+// Splits text into per-word spans with a staggered blur-in reveal (see the
+// .blur-reveal CSS animation) — used for "something good just happened"
+// headings like a badge/secret-note unlock.
+export function revealText(el, text) {
+  clearChildren(el);
+  el.classList.add("blur-reveal");
+  const words = text.split(" ");
+  words.forEach((word, i) => {
+    const span = document.createElement("span");
+    span.textContent = i < words.length - 1 ? `${word} ` : word;
+    span.style.animationDelay = `${i * 0.12}s`;
+    el.appendChild(span);
+  });
+}
+
 export function clampStep(value, min, max, step) {
   const n = Math.round((Number(value) - min) / step) * step + min;
   return Math.min(max, Math.max(min, n));
