@@ -2,12 +2,12 @@
 
 A from-scratch rebuild of the fastelavnsbolle-rating app originally built as a Streamlit/Google-Sheets prototype. This version is a static HTML/JS web app backed by Firebase (Firestore + Storage + Auth), designed to be safe for a public launch with both bakeries and the general public using it.
 
-**Live:** <https://bollekort-c4878.web.app> (Firebase project `bollekort-c4878`, Spark free plan). Two bakeries are seeded so far (Juno the Bakery, Meyers Bageri) — add more via the Admin tab, or wait for public suggestions/claims. Photo uploads are off for now (see `ENABLE_PHOTOS` in `js/config.js`) since Firebase Storage requires the paid Blaze plan.
+**Live:** <https://bollekort-c4878.web.app> (Firebase project `bollekort-c4878`, Blaze pay-as-you-go plan). Two bakeries are seeded so far (Juno the Bakery, Meyers Bageri) — add more via the Admin tab, or wait for public suggestions/claims.
 
 ## What's here
 
 - **Map** of bakeries (Leaflet + OpenStreetMap, no API key needed) with a list-view fallback, "hide sold out" filter, and distance sort when location is allowed.
-- **Reviews**: fastelavnsbolle rating (0.5 steps), price, flavor, optional wait time, optional comment. Photo attachments are built but currently disabled (`ENABLE_PHOTOS` in `js/config.js`) because Firebase Storage requires the paid Blaze plan — flip it on once billing's added.
+- **Reviews**: fastelavnsbolle rating (0.5 steps), price, flavor, optional wait time, optional comment, and an optional photo (resized, EXIF-stripped client-side, stored in Firebase Storage).
 - **Feed** of recent reviews.
 - **Bakery self-service**: a bakery can sign up, find its own listing on the map, and submit a claim. Nothing broadcasts until you (the admin) approve the claim.
 - **Bakery dashboard**: once approved, an owner can update stock count, today's flavor, price, and opening hours, and set/manage a discount deal.

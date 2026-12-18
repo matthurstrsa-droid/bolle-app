@@ -23,10 +23,9 @@ export const firebaseConfig = {
 // is shown in the UI.
 export const ADMIN_UID = "Y2Y7rSq3klU6A8z3EGzQkuwlz7g1";
 
-// Firebase Storage needs the paid Blaze plan to even enable, which this
-// project hasn't opted into — so photo uploads on reviews are off for now.
-// Flip to true once Storage is enabled (console + storage.rules deployed).
-export const ENABLE_PHOTOS = false;
+// Firebase Storage is enabled (Blaze plan, eur3 region) and storage.rules
+// is deployed, so photo uploads on reviews are on.
+export const ENABLE_PHOTOS = true;
 
 // Flavor display names live in js/i18n.js (FLAVOR_IDS, flavorLabel) so the
 // same stored id can render in either language.
