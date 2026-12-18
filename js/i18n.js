@@ -15,6 +15,9 @@ const DICTS = {
 
     "nickname.placeholder": "Vælg et kaldenavn (valgfrit, vises offentligt)",
     "nickname.save": "Gem",
+    "nickname.taken": "Det kaldenavn er allerede taget. Prøv et andet.",
+    "nickname.error": "Kunne ikke gemme kaldenavnet. Prøv igen.",
+    "nickname.notReady": "Vent lidt og prøv igen.",
     "modal.close": "Luk",
 
     "map.listView": "📋 Listevisning",
@@ -346,6 +349,9 @@ const DICTS = {
 
     "nickname.placeholder": "Pick a nickname (optional, shown publicly)",
     "nickname.save": "Save",
+    "nickname.taken": "That nickname is already taken. Try another one.",
+    "nickname.error": "Couldn't save your nickname. Please try again.",
+    "nickname.notReady": "Give it a second and try again.",
     "modal.close": "Close",
 
     "map.listView": "📋 List view",

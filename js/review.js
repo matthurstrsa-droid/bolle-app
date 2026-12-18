@@ -1,6 +1,6 @@
 import { h, toast, sanitizeText, isNonEmpty, clampStep, compressImage } from "./utils.js";
 import { openModal, closeModal } from "./modal.js";
-import { getNickname, setNickname } from "./identity.js";
+import { getNickname, claimNickname } from "./identity.js";
 import { LIMITS, ENABLE_PHOTOS } from "./config.js";
 import { t, FLAVOR_IDS, flavorLabel } from "./i18n.js";
 import { createShareButton } from "./share-card.js";
@@ -129,9 +129,20 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
   ]);
 
   submitBtn.addEventListener("click", async () => {
-    const nickname = setNickname(nicknameInput.value);
-    if (!isNonEmpty(nickname)) {
+    if (!isNonEmpty(nicknameInput.value)) {
       toast(t("review.nicknameRequired"), "error");
+      return;
+    }
+    let nickname;
+    try {
+      const claimed = await claimNickname(db, currentUser.uid, nicknameInput.value);
+      if (!claimed.ok) {
+        toast(claimed.reason === "taken" ? t("nickname.taken") : t("review.nicknameRequired"), "error");
+        return;
+      }
+      nickname = getNickname();
+    } catch (e) {
+      toast(t("nickname.error"), "error");
       return;
     }
     const price = Number(priceInput.value);

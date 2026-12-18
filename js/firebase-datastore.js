@@ -567,4 +567,24 @@ export default {
     await updateDoc(doc(db, "secretNotes", bakeryId), { active: false, updatedAt: serverTimestamp() });
     return { ok: true };
   },
+
+  // ---- v3: unique nicknames ----
+  // Doc id is the lowercased/trimmed nickname, so the write is a Firestore
+  // "create" (allowed) only while the name is free; once claimed, any further
+  // attempt to write that same doc id is an "update", which the rules always
+  // deny — that's what makes the reservation race-safe without a transaction.
+  async claimNickname({ uid, oldNickname, newNickname }) {
+    const newKey = newNickname.trim().toLowerCase();
+    try {
+      await setDoc(doc(db, "nicknames", newKey), { uid, nickname: newNickname, updatedAt: serverTimestamp() });
+    } catch (e) {
+      if (e.code === "permission-denied") throw new Error("taken");
+      throw e;
+    }
+    const oldKey = oldNickname ? oldNickname.trim().toLowerCase() : null;
+    if (oldKey && oldKey !== newKey) {
+      deleteDoc(doc(db, "nicknames", oldKey)).catch(() => {});
+    }
+    return { ok: true };
+  },
 };

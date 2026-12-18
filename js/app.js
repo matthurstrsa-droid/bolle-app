@@ -1,6 +1,6 @@
 import db from "./datastore.js";
-import { h, clearChildren } from "./utils.js";
-import { getNickname, setNickname } from "./identity.js";
+import { h, clearChildren, toast } from "./utils.js";
+import { getNickname, claimNickname } from "./identity.js";
 import { renderMapTab } from "./map.js";
 import { renderFeedTab } from "./feed.js";
 import { renderRankingsTab } from "./rankings.js";
@@ -78,8 +78,21 @@ function renderNicknameBar() {
   nicknameBar.style.display = "";
   const input = h("input", { class: "input", type: "text", maxlength: "24", placeholder: t("nickname.placeholder") });
   const saveBtn = h("button", { class: "btn btn-secondary small" }, t("nickname.save"));
-  saveBtn.addEventListener("click", () => {
-    if (setNickname(input.value)) renderNicknameBar();
+  saveBtn.addEventListener("click", async () => {
+    if (!currentUser) {
+      toast(t("nickname.notReady"), "error");
+      return;
+    }
+    saveBtn.disabled = true;
+    try {
+      const result = await claimNickname(db, currentUser.uid, input.value);
+      if (result.ok) renderNicknameBar();
+      else if (result.reason === "taken") toast(t("nickname.taken"), "error");
+    } catch (e) {
+      toast(t("nickname.error"), "error");
+    } finally {
+      saveBtn.disabled = false;
+    }
   });
   nicknameBar.append(input, saveBtn);
 }

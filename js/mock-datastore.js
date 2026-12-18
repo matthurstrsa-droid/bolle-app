@@ -39,6 +39,7 @@ const state = {
   redemptions: new Map(), // code -> {type, uid, bakeryId, friendUid?, percentOff, description, createdAt, redeemedAt}
   referrals: new Map(), // refereeUid -> {referrerUid, refereeUid, refereeHasReviewed, createdAt}
   secretNotes: new Map(), // bakeryId -> {bakeryId, message, unlockAfter, active, updatedAt}
+  nicknames: new Map(), // normalized key -> {uid, nickname}
 };
 
 function seed() {
@@ -639,6 +640,18 @@ export default {
     if (!bakery || bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
     const note = state.secretNotes.get(bakeryId);
     if (note) note.active = false;
+    return { ok: true };
+  },
+
+  // ---- v3: unique nicknames ----
+  async claimNickname({ uid, oldNickname, newNickname }) {
+    await delay();
+    const newKey = newNickname.trim().toLowerCase();
+    const existing = state.nicknames.get(newKey);
+    if (existing && existing.uid !== uid) throw new Error("taken");
+    state.nicknames.set(newKey, { uid, nickname: newNickname });
+    const oldKey = oldNickname ? oldNickname.trim().toLowerCase() : null;
+    if (oldKey && oldKey !== newKey) state.nicknames.delete(oldKey);
     return { ok: true };
   },
 };

@@ -231,6 +231,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Nickname reservations: doc id is the lowercased/trimmed nickname.
+    // Uniqueness is enforced structurally, not by a transaction: a write to
+    // a doc id that doesn't exist yet is a "create" (allowed below); once
+    // claimed, any later write to that same id — by anyone, including the
+    // original claimant trying to re-save it — is an "update", which is
+    // always denied, so a taken name can never be silently overwritten.
+    match /nicknames/{key} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.auth.uid == request.resource.data.uid
+        && request.resource.data.nickname is string
+        && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 24
+        && request.resource.data.updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Redemption codes: random short id (generated client-side), never
     // listed — always looked up by the exact code, so there is no
     // list-query/rule alignment concern here at all.

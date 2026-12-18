@@ -1,6 +1,6 @@
 import { h, clearChildren, toast } from "./utils.js";
 import { openModal } from "./modal.js";
-import { getNickname, setNickname } from "./identity.js";
+import { getNickname, claimNickname } from "./identity.js";
 import { t } from "./i18n.js";
 import { computeBadges, computeStreak, badgeLabel, badgeDesc } from "./badges.js";
 import { createShareButton } from "./share-card.js";
@@ -18,8 +18,17 @@ export function openProfileModal(db, currentUser) {
     clearChildren(nicknameRow);
     const input = h("input", { class: "input", type: "text", maxlength: "24", value: getNickname() });
     const saveBtn = h("button", { class: "btn btn-secondary small", type: "button" }, t("nickname.save"));
-    saveBtn.addEventListener("click", () => {
-      if (setNickname(input.value)) renderNickname();
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      try {
+        const result = await claimNickname(db, currentUser.uid, input.value);
+        if (result.ok) renderNickname();
+        else if (result.reason === "taken") toast(t("nickname.taken"), "error");
+      } catch (e) {
+        toast(t("nickname.error"), "error");
+      } finally {
+        saveBtn.disabled = false;
+      }
     });
     nicknameRow.append(input, saveBtn);
   });
