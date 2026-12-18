@@ -1,0 +1,197 @@
+rules_version = '2';
+
+// See SETUP.md. Replace ADMIN_UID_PLACEHOLDER with your admin account's
+// Firebase Auth UID before deploying (Firebase console → Authentication).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == "Y2Y7rSq3klU6A8z3EGzQkuwlz7g1";
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function affectedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function isBakeryOwner(bakeryId) {
+      return isSignedIn() && get(/databases/$(database)/documents/bakeries/$(bakeryId)).data.ownerUid == request.auth.uid;
+    }
+
+    match /bakeries/{bakeryId} {
+      // This applies per-document, but for a *query* (list), Firestore can
+      // only allow it when the rule is provably satisfied purely from the
+      // query's own filters + auth — e.g. a query with where('status','==',
+      // 'active') structurally guarantees the first clause here for every
+      // possible result, so Firestore allows it without reading data first.
+      // A rule that depends on resource.data with no matching filter in the
+      // query is rejected outright (not silently filtered per-document) —
+      // see SECURITY.md for the real bug this caused before it was caught.
+      allow read: if resource.data.status == 'active' || isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.address is string && request.resource.data.address.size() <= 160
+        && request.resource.data.lat is number && request.resource.data.lng is number
+        && request.resource.data.status == 'active';
+
+      allow update: if isAdmin()
+        || (
+          isSignedIn() && resource.data.ownerUid == request.auth.uid
+          && affectedKeys().hasOnly(['hours', 'latestStock'])
+          && request.resource.data.hours is string && request.resource.data.hours.size() <= 200
+        )
+        || (
+          // Rating-stat updates written as part of submitting a review.
+          // NOTE: without Cloud Functions this cannot be fully verified against
+          // the actual review being written — see SECURITY.md "Known limitations".
+          // Bounded so a single write can only move the count by 1 and the
+          // average into a valid range; real abuse resistance comes from the
+          // one-review-per-user-per-bakery-per-day rule below plus Firebase
+          // App Check (recommended in SETUP.md).
+          isSignedIn()
+          && affectedKeys().hasOnly(['stats'])
+          && request.resource.data.stats.avgRating is number
+          && request.resource.data.stats.avgRating >= 0.5
+          && request.resource.data.stats.avgRating <= 5
+          && request.resource.data.stats.reviewCount is int
+          && request.resource.data.stats.reviewCount >= 0
+          && request.resource.data.stats.reviewCount <= resource.data.stats.reviewCount + 1
+          && request.resource.data.stats.avgPrice is number
+          && request.resource.data.stats.avgPrice >= 0
+          && request.resource.data.stats.avgPrice <= 500
+        );
+      allow delete: if false;
+    }
+
+    match /reviews/{reviewId} {
+      // resource == null covers a get() on a review that doesn't exist yet
+      // (e.g. hasReviewedToday checking before a first-ever review) — without
+      // it, accessing resource.data on a null resource denies instead of
+      // just reporting "not found".
+      allow read: if resource == null || resource.data.reported != true || isAdmin();
+
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && exists(/databases/$(database)/documents/bakeries/$(request.resource.data.bakeryId))
+        && get(/databases/$(database)/documents/bakeries/$(request.resource.data.bakeryId)).data.status == 'active'
+        && request.resource.data.nickname is string && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 24
+        && request.resource.data.rating is number && request.resource.data.rating >= 0.5 && request.resource.data.rating <= 5
+        && (request.resource.data.rating * 2) == math.round(request.resource.data.rating * 2)
+        && request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 500
+        && request.resource.data.flavor is string && request.resource.data.flavor.size() <= 40
+        && request.resource.data.comment is string && request.resource.data.comment.size() <= 280
+        && (request.resource.data.waitMinutes == null || (request.resource.data.waitMinutes is number && request.resource.data.waitMinutes >= 0 && request.resource.data.waitMinutes <= 180))
+        && request.resource.data.reported == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if (
+          isSignedIn() && resource.data.uid == request.auth.uid
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.bakeryId == resource.data.bakeryId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.nickname is string && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 24
+          && request.resource.data.rating is number && request.resource.data.rating >= 0.5 && request.resource.data.rating <= 5
+          && request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 500
+          && request.resource.data.flavor is string && request.resource.data.flavor.size() <= 40
+          && request.resource.data.comment is string && request.resource.data.comment.size() <= 280
+          && request.resource.data.reported == resource.data.reported
+          && request.resource.data.updatedAt == request.time
+        )
+        || (isAdmin() && affectedKeys().hasOnly(['reported']));
+      allow delete: if isAdmin();
+    }
+
+    match /claims/{claimId} {
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && exists(/databases/$(database)/documents/bakeries/$(request.resource.data.bakeryId))
+        && request.resource.data.contactName is string && request.resource.data.contactName.size() > 0 && request.resource.data.contactName.size() <= 80
+        && request.resource.data.contactPhone is string && request.resource.data.contactPhone.size() <= 30
+        && request.resource.data.message is string && request.resource.data.message.size() <= 300;
+      allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin();
+      allow update: if isAdmin() && affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /suggestions/{suggestionId} {
+      allow create: if isSignedIn()
+        && request.resource.data.suggestedByUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.address is string && request.resource.data.address.size() > 0 && request.resource.data.address.size() <= 160
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300;
+      allow get, list: if isAdmin();
+      allow update: if isAdmin() && affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.reportedByUid == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.targetType in ['review', 'bakery']
+        && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 200;
+      allow get, list: if isAdmin();
+      allow update: if isAdmin() && affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    // ---- v2 ----
+
+    match /wishlist/{wishId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && wishId == (request.resource.data.uid + '_' + request.resource.data.bakeryId)
+        && exists(/databases/$(database)/documents/bakeries/$(request.resource.data.bakeryId))
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // One active deal per bakery, document id == bakeryId.
+    match /deals/{bakeryId} {
+      // resource == null: most bakeries have no deal doc at all yet — the
+      // owner's "get my deal" check must see that as "none", not be denied.
+      allow read: if resource == null || resource.data.active == true || isBakeryOwner(bakeryId) || isAdmin();
+      allow create, update: if isBakeryOwner(bakeryId)
+        && request.resource.data.bakeryId == bakeryId
+        && request.resource.data.percentOff is int
+        && request.resource.data.percentOff > 0 && request.resource.data.percentOff <= 50
+        && request.resource.data.description is string && request.resource.data.description.size() <= 140
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Redemption codes: random short id (generated client-side), never
+    // listed — always looked up by the exact code, so there is no
+    // list-query/rule alignment concern here at all.
+    match /redemptions/{code} {
+      // resource == null: verifying a mistyped/invalid code must read back
+      // as "not found", not a permission error.
+      allow get: if resource == null || (isSignedIn()
+        && (resource.data.uid == request.auth.uid || isBakeryOwner(resource.data.bakeryId) || isAdmin()));
+      allow list: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && exists(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId))
+        && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.active == true
+        && get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.expiresAt > request.time
+        && request.resource.data.percentOff == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.percentOff
+        && request.resource.data.description == get(/databases/$(database)/documents/deals/$(request.resource.data.bakeryId)).data.description
+        && request.resource.data.redeemedAt == null
+        && request.resource.data.createdAt == request.time;
+      allow update: if isBakeryOwner(resource.data.bakeryId)
+        && resource.data.redeemedAt == null
+        && request.resource.data.redeemedAt == request.time
+        && affectedKeys().hasOnly(['redeemedAt']);
+      allow delete: if false;
+    }
+  }
+}

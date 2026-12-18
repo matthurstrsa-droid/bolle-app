@@ -1,0 +1,210 @@
+import { h, clearChildren, toast, sanitizeText, clampStep } from "./utils.js";
+import { renderAuthForms } from "./auth-forms.js";
+import { LIMITS } from "./config.js";
+import { t, FLAVOR_IDS, flavorLabel } from "./i18n.js";
+
+export function renderBakeryOwnerTab(container, ctx) {
+  const { db } = ctx;
+  clearChildren(container);
+  const wrap = h("div", { class: "owner-tab" });
+  container.appendChild(wrap);
+
+  async function draw() {
+    clearChildren(wrap);
+    const user = db.getCurrentUser();
+    if (!user?.email) {
+      wrap.append(
+        h("h2", { class: "tab-title" }, t("owner.title")),
+        h("p", { class: "muted" }, t("owner.intro")),
+        (() => {
+          const authWrap = h("div", {});
+          renderAuthForms(db, authWrap, () => draw());
+          return authWrap;
+        })()
+      );
+      return;
+    }
+
+    wrap.append(h("h2", { class: "tab-title" }, t("owner.title")), h("p", { class: "muted" }, t("owner.loggedInAs", { email: user.email })));
+
+    const logoutBtn = h("button", { class: "btn btn-link" }, t("owner.logout"));
+    logoutBtn.addEventListener("click", async () => {
+      await db.signOutOwner();
+      draw();
+    });
+    wrap.appendChild(logoutBtn);
+
+    const bakery = await db.getBakeryOwnedBy(user.uid);
+    if (!bakery) {
+      wrap.append(h("p", { class: "muted" }, t("owner.noBakeryYet")));
+      return;
+    }
+
+    const existingDeal = await db.getDealForBakery(bakery.id);
+    wrap.append(
+      h("h3", {}, bakery.name),
+      renderBroadcastForm(db, bakery),
+      h("h3", {}, t("owner.dealHeading")),
+      renderDealForm(db, bakery, existingDeal),
+      h("h3", {}, t("owner.verifyHeading")),
+      renderVerifyForm(db, bakery)
+    );
+  }
+
+  draw();
+  return () => {};
+}
+
+function renderBroadcastForm(db, bakery) {
+  const stock = bakery.latestStock || {};
+  const stockInput = h("input", { class: "input", type: "number", min: "0", max: "9999", placeholder: t("owner.stockPlaceholder"), value: stock.count ?? "" });
+  const flavorSelect = h(
+    "select",
+    { class: "input" },
+    FLAVOR_IDS.map((id) => h("option", { value: id, selected: id === stock.flavor ? "selected" : null }, flavorLabel(id)))
+  );
+  const priceInput = h("input", { class: "input", type: "number", min: "0", max: "500", placeholder: t("owner.priceLabel"), value: stock.price ?? "" });
+  const hoursInput = h("input", { class: "input", type: "text", maxlength: "200", placeholder: t("owner.hoursPlaceholder"), value: bakery.hours || "" });
+  const submitBtn = h("button", { class: "btn btn-primary", type: "button" }, t("owner.updateButton"));
+
+  submitBtn.addEventListener("click", async () => {
+    const count = stockInput.value === "" ? null : clampStep(stockInput.value, 0, 9999, 1);
+    const price = priceInput.value === "" ? null : clampStep(priceInput.value, 0, LIMITS.priceMax, 1);
+    const hours = sanitizeText(hoursInput.value, 200);
+    submitBtn.disabled = true;
+    try {
+      await db.updateBakeryBroadcast({
+        bakeryId: bakery.id,
+        uid: db.getCurrentUser().uid,
+        stockCount: count,
+        flavor: flavorSelect.value,
+        price,
+        hours,
+      });
+      toast(t("owner.updated"), "success");
+    } catch (e) {
+      toast(e.message || t("owner.updateError"), "error");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  return h("div", { class: "form-stack" }, [
+    h("label", { class: "field-label" }, t("owner.stockLabel")),
+    stockInput,
+    h("label", { class: "field-label" }, t("owner.flavorLabel")),
+    flavorSelect,
+    h("label", { class: "field-label" }, t("owner.priceLabel")),
+    priceInput,
+    h("label", { class: "field-label" }, t("owner.hoursLabel")),
+    hoursInput,
+    submitBtn,
+  ]);
+}
+
+function renderDealForm(db, bakery, existingDeal) {
+  const percentInput = h("input", {
+    class: "input",
+    type: "number",
+    min: "1",
+    max: "50",
+    placeholder: t("owner.dealPercentLabel"),
+    value: existingDeal?.active ? existingDeal.percentOff : "",
+  });
+  const descInput = h("input", {
+    class: "input",
+    type: "text",
+    maxlength: "140",
+    placeholder: t("owner.dealDescPlaceholder"),
+    value: existingDeal?.active ? existingDeal.description : "",
+  });
+  const expiresInput = h("input", {
+    class: "input",
+    type: "date",
+    value: existingDeal?.active && existingDeal.expiresAt ? new Date(existingDeal.expiresAt).toISOString().slice(0, 10) : "",
+  });
+  const saveBtn = h("button", { class: "btn btn-primary", type: "button" }, t("owner.dealSave"));
+  const deactivateBtn = h("button", { class: "btn btn-secondary", type: "button" }, t("owner.dealDeactivate"));
+  deactivateBtn.style.display = existingDeal?.active ? "" : "none";
+
+  saveBtn.addEventListener("click", async () => {
+    const percentOff = clampStep(percentInput.value, 1, 50, 1);
+    const description = sanitizeText(descInput.value, 140);
+    const expiresAtMs = expiresInput.value ? new Date(`${expiresInput.value}T23:59:59`).getTime() : null;
+    if (!percentInput.value || !description || !expiresAtMs || expiresAtMs <= Date.now()) {
+      toast(t("owner.dealFillRequired"), "error");
+      return;
+    }
+    saveBtn.disabled = true;
+    try {
+      await db.setBakeryDeal({ bakeryId: bakery.id, uid: db.getCurrentUser().uid, percentOff, description, expiresAtMs });
+      toast(t("owner.dealSaved"), "success");
+      deactivateBtn.style.display = "";
+    } catch (e) {
+      toast(e.message || t("owner.dealError"), "error");
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  deactivateBtn.addEventListener("click", async () => {
+    deactivateBtn.disabled = true;
+    try {
+      await db.deactivateDeal({ bakeryId: bakery.id, uid: db.getCurrentUser().uid });
+      toast(t("owner.dealDeactivated"), "info");
+      deactivateBtn.style.display = "none";
+    } catch (e) {
+      toast(e.message || t("owner.dealError"), "error");
+    } finally {
+      deactivateBtn.disabled = false;
+    }
+  });
+
+  return h("div", { class: "form-stack" }, [
+    h("label", { class: "field-label" }, t("owner.dealPercentLabel")),
+    percentInput,
+    h("label", { class: "field-label" }, t("owner.dealDescLabel")),
+    descInput,
+    h("label", { class: "field-label" }, t("owner.dealExpiresLabel")),
+    expiresInput,
+    h("div", { class: "button-row" }, [saveBtn, deactivateBtn]),
+  ]);
+}
+
+function renderVerifyForm(db, bakery) {
+  const codeInput = h("input", { class: "input", type: "text", maxlength: "8", placeholder: t("owner.verifyPlaceholder") });
+  const checkBtn = h("button", { class: "btn btn-secondary", type: "button" }, t("owner.verifyButton"));
+  const resultEl = h("div", { class: "muted small" });
+  const markBtn = h("button", { class: "btn btn-primary small", type: "button" }, t("owner.verifyMarkButton"));
+  markBtn.style.display = "none";
+
+  checkBtn.addEventListener("click", async () => {
+    markBtn.style.display = "none";
+    const code = codeInput.value.trim().toUpperCase();
+    if (!code) return;
+    checkBtn.disabled = true;
+    try {
+      const redemption = await db.verifyRedemption(code);
+      if (!redemption) {
+        resultEl.textContent = t("owner.verifyNotFound");
+      } else if (redemption.bakeryId !== bakery.id) {
+        resultEl.textContent = t("owner.verifyWrongBakery");
+      } else if (redemption.redeemedAt) {
+        resultEl.textContent = t("owner.verifyAlreadyUsed", { time: new Date(redemption.redeemedAt).toLocaleString() });
+      } else {
+        resultEl.textContent = t("owner.verifyValid", { pct: redemption.percentOff, desc: redemption.description });
+        markBtn.style.display = "";
+        markBtn.onclick = async () => {
+          markBtn.disabled = true;
+          await db.markRedeemed(code);
+          resultEl.textContent = t("owner.verifyMarked");
+          markBtn.style.display = "none";
+        };
+      }
+    } finally {
+      checkBtn.disabled = false;
+    }
+  });
+
+  return h("div", { class: "form-stack" }, [codeInput, h("div", { class: "button-row" }, [checkBtn, markBtn]), resultEl]);
+}

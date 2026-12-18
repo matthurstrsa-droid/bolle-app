@@ -1,0 +1,522 @@
+// In-memory mock backend. Implements the exact same interface as
+// firebase-datastore.js so app.js never needs to know which one is active.
+// Lets the whole app be built, run, and tested with zero cloud dependency —
+// see USE_MOCK in config.js.
+
+import { todayKey } from "./utils.js";
+import { t } from "./i18n.js";
+
+function uid4() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function randomCode(len = 8) {
+  let out = "";
+  for (let i = 0; i < len; i++) out += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  return out;
+}
+
+function getLocalUid() {
+  let id = localStorage.getItem("mock_uid");
+  if (!id) {
+    id = "mock_" + uid4();
+    localStorage.setItem("mock_uid", id);
+  }
+  return id;
+}
+
+const state = {
+  currentUser: { uid: getLocalUid(), email: localStorage.getItem("mock_owner_email") || null },
+  bakeries: new Map(),
+  reviews: new Map(),
+  claims: new Map(),
+  suggestions: new Map(),
+  reports: new Map(),
+  ownerAccounts: new Map(), // email -> {uid, password}
+  wishlist: new Map(), // `${uid}_${bakeryId}` -> {uid, bakeryId, createdAt}
+  deals: new Map(), // bakeryId -> {bakeryId, percentOff, description, expiresAt, active, updatedAt}
+  redemptions: new Map(), // code -> {uid, bakeryId, percentOff, description, createdAt, redeemedAt}
+};
+
+function seed() {
+  const seedBakeries = [
+    {
+      id: "bakery_juno",
+      name: "Juno the Bakery",
+      address: "Håndværkerhaven 1, 2200 København N",
+      lat: 55.6995,
+      lng: 12.5491,
+      hours: "Man-Fre 7-18, Lør-Søn 8-15",
+      ownerUid: null,
+      status: "active",
+      stats: { avgRating: 4.5, reviewCount: 1, avgPrice: 45 },
+      latestStock: { count: 20, flavor: "hindbaer_vanilje", price: 45, updatedAt: Date.now() - 1000 * 60 * 40 },
+    },
+    {
+      id: "bakery_hart",
+      name: "Hart Bakery",
+      address: "Gammel Kongevej 109, 1850 Frederiksberg",
+      lat: 55.6736,
+      lng: 12.5411,
+      hours: "Man-Søn 8-17",
+      ownerUid: null,
+      status: "active",
+      stats: { avgRating: 0, reviewCount: 0, avgPrice: 0 },
+      latestStock: { count: 0, flavor: "chokolade", price: 42, updatedAt: Date.now() - 1000 * 60 * 60 * 5 },
+    },
+    {
+      id: "bakery_meyers",
+      name: "Meyers Bageri",
+      address: "Jægersborggade 9, 2200 København N",
+      lat: 55.6937,
+      lng: 12.5497,
+      hours: "Man-Fre 7-18, Lør-Søn 8-16",
+      ownerUid: null,
+      status: "active",
+      stats: { avgRating: 0, reviewCount: 0, avgPrice: 0 },
+      latestStock: { count: 8, flavor: "karamel", price: 48, updatedAt: Date.now() - 1000 * 60 * 15 },
+    },
+  ];
+  for (const b of seedBakeries) state.bakeries.set(b.id, b);
+
+  const sampleReview = {
+    id: `demo_${seedBakeries[0].id}_${todayKey()}`,
+    bakeryId: seedBakeries[0].id,
+    uid: "demo_user",
+    nickname: "AnneMarie",
+    rating: 4.5,
+    price: 45,
+    flavor: "hindbaer_vanilje",
+    comment: "Super luftig og ikke for sød. Kom tidligt, de sælger hurtigt ud!",
+    waitMinutes: 5,
+    photoUrl: null,
+    reported: false,
+    createdAt: Date.now() - 1000 * 60 * 90,
+    updatedAt: Date.now() - 1000 * 60 * 90,
+  };
+  state.reviews.set(sampleReview.id, sampleReview);
+}
+seed();
+
+const listeners = {
+  bakeries: new Set(),
+  feed: new Set(),
+  reviewsByBakery: new Map(),
+  claims: new Set(),
+  suggestions: new Set(),
+  reports: new Set(),
+  myReviews: new Map(), // uid -> Set
+  wishlist: new Map(), // uid -> Set
+  deals: new Set(),
+};
+
+function notify(set, payload) {
+  for (const cb of set) cb(payload);
+}
+
+function publishBakeries() {
+  const list = [...state.bakeries.values()].filter((b) => b.status === "active");
+  notify(listeners.bakeries, list);
+}
+
+function publishFeed(max = 100) {
+  const list = [...state.reviews.values()]
+    .filter((r) => !r.reported)
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, max);
+  notify(listeners.feed, list);
+}
+
+function publishReviewsForBakery(bakeryId) {
+  const set = listeners.reviewsByBakery.get(bakeryId);
+  if (!set) return;
+  const list = [...state.reviews.values()]
+    .filter((r) => r.bakeryId === bakeryId && !r.reported)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  notify(set, list);
+}
+
+function publishMyReviews(uid) {
+  const set = listeners.myReviews.get(uid);
+  if (!set) return;
+  const list = [...state.reviews.values()].filter((r) => r.uid === uid && !r.reported);
+  notify(set, list);
+}
+
+function publishWishlist(uid) {
+  const set = listeners.wishlist.get(uid);
+  if (!set) return;
+  const list = [...state.wishlist.values()].filter((w) => w.uid === uid);
+  notify(set, list);
+}
+
+function publishDeals() {
+  const now = Date.now();
+  const list = [...state.deals.values()].filter((d) => d.active && (d.expiresAt == null || d.expiresAt > now));
+  notify(listeners.deals, list);
+}
+
+function publishClaims() {
+  notify(listeners.claims, [...state.claims.values()].filter((c) => c.status === "pending"));
+}
+function publishSuggestions() {
+  notify(listeners.suggestions, [...state.suggestions.values()].filter((s) => s.status === "pending"));
+}
+function publishReports() {
+  notify(listeners.reports, [...state.reports.values()].filter((r) => r.status === "open"));
+}
+
+async function delay() {
+  return new Promise((r) => setTimeout(r, 120));
+}
+
+const authListeners = new Set();
+
+export default {
+  // ---- auth ----
+  initAuth(onChange) {
+    authListeners.add(onChange);
+    setTimeout(() => onChange(state.currentUser), 0);
+    return () => authListeners.delete(onChange);
+  },
+  getCurrentUser() {
+    return state.currentUser;
+  },
+  async signUpBakeryOwner(email, password) {
+    await delay();
+    if (state.ownerAccounts.has(email)) throw new Error(t("err.emailTaken"));
+    if (!email || password.length < 8) throw new Error(t("err.passwordTooShort"));
+    const uid = "owner_" + uid4();
+    state.ownerAccounts.set(email, { uid, password });
+    state.currentUser = { uid, email };
+    localStorage.setItem("mock_owner_email", email);
+    for (const cb of authListeners) cb(state.currentUser);
+    return state.currentUser;
+  },
+  async signInBakeryOwner(email, password) {
+    await delay();
+    const acc = state.ownerAccounts.get(email);
+    if (!acc || acc.password !== password) throw new Error(t("err.wrongCredentials"));
+    state.currentUser = { uid: acc.uid, email };
+    localStorage.setItem("mock_owner_email", email);
+    for (const cb of authListeners) cb(state.currentUser);
+    return state.currentUser;
+  },
+  async signOutOwner() {
+    state.currentUser = { uid: getLocalUid(), email: null };
+    localStorage.removeItem("mock_owner_email");
+    for (const cb of authListeners) cb(state.currentUser);
+  },
+
+  // ---- bakeries ----
+  subscribeBakeries(cb) {
+    listeners.bakeries.add(cb);
+    publishBakeries();
+    return () => listeners.bakeries.delete(cb);
+  },
+  // ---- reviews ----
+  subscribeFeed(cb, max = 100) {
+    listeners.feed.add(cb);
+    publishFeed(max);
+    return () => listeners.feed.delete(cb);
+  },
+  subscribeReviewsForBakery(bakeryId, cb) {
+    if (!listeners.reviewsByBakery.has(bakeryId)) listeners.reviewsByBakery.set(bakeryId, new Set());
+    const set = listeners.reviewsByBakery.get(bakeryId);
+    set.add(cb);
+    publishReviewsForBakery(bakeryId);
+    return () => set.delete(cb);
+  },
+  async submitReview({ bakeryId, uid, nickname, rating, price, flavor, comment, waitMinutes, photoFile }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery) throw new Error(t("err.bakeryGone"));
+    let photoUrl = null;
+    if (photoFile) {
+      photoUrl = URL.createObjectURL(photoFile);
+    }
+    const id = `${uid}_${bakeryId}_${todayKey()}`;
+    const existing = state.reviews.get(id);
+    const review = {
+      id,
+      bakeryId,
+      uid,
+      nickname,
+      rating,
+      price,
+      flavor,
+      comment,
+      waitMinutes: waitMinutes ?? null,
+      photoUrl: photoUrl ?? existing?.photoUrl ?? null,
+      reported: false,
+      createdAt: existing?.createdAt ?? Date.now(),
+      updatedAt: Date.now(),
+    };
+    state.reviews.set(id, review);
+
+    let count = bakery.stats?.reviewCount || 0;
+    let ratingTotal = (bakery.stats?.avgRating || 0) * count;
+    let priceTotal = (bakery.stats?.avgPrice || 0) * count;
+    if (existing) {
+      ratingTotal -= existing.rating;
+      priceTotal -= existing.price;
+    } else {
+      count += 1;
+    }
+    ratingTotal += rating;
+    priceTotal += price;
+    bakery.stats = { avgRating: ratingTotal / count, reviewCount: count, avgPrice: priceTotal / count };
+
+    publishFeed();
+    publishReviewsForBakery(bakeryId);
+    publishBakeries();
+    publishMyReviews(uid);
+    return { ok: true, updated: !!existing };
+  },
+  hasReviewedToday(uid, bakeryId) {
+    return state.reviews.has(`${uid}_${bakeryId}_${todayKey()}`);
+  },
+
+  // ---- bakery owner actions ----
+  async updateBakeryBroadcast({ bakeryId, uid, stockCount, flavor, price, hours }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery) throw new Error(t("err.bakeryNotFound"));
+    if (bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    bakery.hours = hours ?? bakery.hours;
+    bakery.latestStock = {
+      count: stockCount,
+      flavor,
+      price,
+      updatedAt: Date.now(),
+    };
+    publishBakeries();
+    return { ok: true };
+  },
+  getBakeryOwnedBy(uid) {
+    return [...state.bakeries.values()].find((b) => b.ownerUid === uid) || null;
+  },
+
+  // ---- claims & suggestions ----
+  async submitClaim({ bakeryId, uid, contactName, contactEmail, contactPhone, message }) {
+    await delay();
+    const id = "claim_" + uid4();
+    state.claims.set(id, {
+      id,
+      bakeryId,
+      uid,
+      contactName,
+      contactEmail,
+      contactPhone,
+      message,
+      status: "pending",
+      createdAt: Date.now(),
+    });
+    publishClaims();
+    return { ok: true };
+  },
+  async submitBakerySuggestion({ name, address, lat, lng, note, uid }) {
+    await delay();
+    const id = "sugg_" + uid4();
+    state.suggestions.set(id, { id, name, address, lat, lng, note, suggestedByUid: uid, status: "pending", createdAt: Date.now() });
+    publishSuggestions();
+    return { ok: true };
+  },
+
+  // ---- reports ----
+  async reportContent({ targetType, targetId, reason, uid }) {
+    await delay();
+    const id = "report_" + uid4();
+    state.reports.set(id, { id, targetType, targetId, reason, reportedByUid: uid, status: "open", createdAt: Date.now() });
+    publishReports();
+    return { ok: true };
+  },
+
+  // ---- admin ----
+  subscribePendingClaims(cb) {
+    listeners.claims.add(cb);
+    publishClaims();
+    return () => listeners.claims.delete(cb);
+  },
+  subscribePendingSuggestions(cb) {
+    listeners.suggestions.add(cb);
+    publishSuggestions();
+    return () => listeners.suggestions.delete(cb);
+  },
+  subscribeOpenReports(cb) {
+    listeners.reports.add(cb);
+    publishReports();
+    return () => listeners.reports.delete(cb);
+  },
+  async approveClaim(claimId) {
+    await delay();
+    const claim = state.claims.get(claimId);
+    if (!claim) return;
+    claim.status = "approved";
+    const bakery = state.bakeries.get(claim.bakeryId);
+    if (bakery) bakery.ownerUid = claim.uid;
+    publishClaims();
+    publishBakeries();
+  },
+  async rejectClaim(claimId) {
+    await delay();
+    const claim = state.claims.get(claimId);
+    if (claim) claim.status = "rejected";
+    publishClaims();
+  },
+  async approveSuggestion(suggestionId) {
+    await delay();
+    const s = state.suggestions.get(suggestionId);
+    if (!s) return;
+    s.status = "approved";
+    const id = "bakery_" + uid4();
+    state.bakeries.set(id, {
+      id,
+      name: s.name,
+      address: s.address,
+      lat: s.lat,
+      lng: s.lng,
+      hours: "",
+      ownerUid: null,
+      status: "active",
+      stats: { avgRating: 0, reviewCount: 0, avgPrice: 0 },
+      latestStock: { count: null, flavor: "", price: null, updatedAt: null },
+    });
+    publishSuggestions();
+    publishBakeries();
+  },
+  async rejectSuggestion(suggestionId) {
+    await delay();
+    const s = state.suggestions.get(suggestionId);
+    if (s) s.status = "rejected";
+    publishSuggestions();
+  },
+  async resolveReport(reportId, action) {
+    await delay();
+    const report = state.reports.get(reportId);
+    if (!report) return;
+    report.status = "resolved";
+    if (action === "remove" && report.targetType === "review") {
+      state.reviews.delete(report.targetId);
+      publishFeed();
+    }
+    publishReports();
+  },
+  async addBakeryDirect({ name, address, lat, lng, hours }) {
+    await delay();
+    const id = "bakery_" + uid4();
+    state.bakeries.set(id, {
+      id,
+      name,
+      address,
+      lat,
+      lng,
+      hours: hours || "",
+      ownerUid: null,
+      status: "active",
+      stats: { avgRating: 0, reviewCount: 0, avgPrice: 0 },
+      latestStock: { count: null, flavor: "", price: null, updatedAt: null },
+    });
+    publishBakeries();
+    return { ok: true, id };
+  },
+
+  // ---- v2: badges ----
+  subscribeMyReviews(uid, cb) {
+    if (!listeners.myReviews.has(uid)) listeners.myReviews.set(uid, new Set());
+    const set = listeners.myReviews.get(uid);
+    set.add(cb);
+    publishMyReviews(uid);
+    return () => set.delete(cb);
+  },
+
+  // ---- v2: leaderboard ----
+  subscribeRankingsData(cb, max = 500) {
+    return this.subscribeFeed(cb, max);
+  },
+
+  // ---- v2: wishlist ----
+  subscribeWishlist(uid, cb) {
+    if (!listeners.wishlist.has(uid)) listeners.wishlist.set(uid, new Set());
+    const set = listeners.wishlist.get(uid);
+    set.add(cb);
+    publishWishlist(uid);
+    return () => set.delete(cb);
+  },
+  async addToWishlist({ uid, bakeryId }) {
+    await delay();
+    state.wishlist.set(`${uid}_${bakeryId}`, { uid, bakeryId, createdAt: Date.now() });
+    publishWishlist(uid);
+    return { ok: true };
+  },
+  async removeFromWishlist({ uid, bakeryId }) {
+    await delay();
+    state.wishlist.delete(`${uid}_${bakeryId}`);
+    publishWishlist(uid);
+    return { ok: true };
+  },
+
+  // ---- v2: deals & redemption ----
+  subscribeActiveDeals(cb) {
+    listeners.deals.add(cb);
+    publishDeals();
+    return () => listeners.deals.delete(cb);
+  },
+  async getDealForBakery(bakeryId) {
+    await delay();
+    return state.deals.get(bakeryId) || null;
+  },
+  async setBakeryDeal({ bakeryId, uid, percentOff, description, expiresAtMs }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery) throw new Error(t("err.bakeryNotFound"));
+    if (bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    state.deals.set(bakeryId, {
+      bakeryId,
+      percentOff,
+      description,
+      expiresAt: expiresAtMs,
+      active: true,
+      updatedAt: Date.now(),
+    });
+    publishDeals();
+    return { ok: true };
+  },
+  async deactivateDeal({ bakeryId, uid }) {
+    await delay();
+    const bakery = state.bakeries.get(bakeryId);
+    if (!bakery || bakery.ownerUid !== uid) throw new Error(t("err.notOwner"));
+    const deal = state.deals.get(bakeryId);
+    if (deal) deal.active = false;
+    publishDeals();
+    return { ok: true };
+  },
+  async redeemDeal({ uid, bakeryId }) {
+    await delay();
+    const deal = state.deals.get(bakeryId);
+    if (!deal || !deal.active || (deal.expiresAt != null && deal.expiresAt <= Date.now())) {
+      throw new Error(t("err.dealGone"));
+    }
+    const code = randomCode(8);
+    state.redemptions.set(code, {
+      uid,
+      bakeryId,
+      percentOff: deal.percentOff,
+      description: deal.description,
+      redeemedAt: null,
+      createdAt: Date.now(),
+    });
+    return { code, percentOff: deal.percentOff, description: deal.description };
+  },
+  async verifyRedemption(code) {
+    await delay();
+    return state.redemptions.get(code) || null;
+  },
+  async markRedeemed(code) {
+    await delay();
+    const r = state.redemptions.get(code);
+    if (r) r.redeemedAt = Date.now();
+    return { ok: true };
+  },
+};
