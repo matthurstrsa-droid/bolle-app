@@ -4,7 +4,7 @@ import { openReviewForm } from "./review.js";
 import { openClaimFlow } from "./bakery-claim.js";
 import { openReportDialog } from "./report.js";
 import { t, flavorLabel } from "./i18n.js";
-import { startQueue } from "./queue.js";
+import { startQueue, getActiveQueue } from "./queue.js";
 
 export function openBakeryPanel(db, currentUser, bakery, onReviewed) {
   const stats = bakery.stats || { avgRating: 0, reviewCount: 0 };
@@ -41,7 +41,19 @@ export function openBakeryPanel(db, currentUser, bakery, onReviewed) {
     }
   });
 
-  const queueBtn = h("button", { class: "btn btn-secondary", type: "button" }, t("queue.join"));
+  const activeQueue = getActiveQueue();
+  const alreadyQueuingHere = activeQueue?.bakeryId === bakery.id;
+  const queuingElsewhere = activeQueue && !alreadyQueuingHere;
+
+  const queueBtn = h(
+    "button",
+    { class: "btn btn-secondary", type: "button" },
+    alreadyQueuingHere ? t("queue.alreadyHere") : t("queue.join")
+  );
+  if (alreadyQueuingHere || queuingElsewhere) {
+    queueBtn.disabled = true;
+    if (queuingElsewhere) queueBtn.title = t("queue.busyElsewhere", { name: activeQueue.bakeryName });
+  }
   queueBtn.addEventListener("click", () => {
     startQueue(bakery.id, bakery.name);
     window.dispatchEvent(new CustomEvent("fb:queueChanged"));

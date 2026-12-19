@@ -300,6 +300,8 @@ const DICTS = {
     "wishlist.error": "Kunne ikke opdatere ønskelisten.",
 
     "queue.join": "🏁 Stil dig i kø",
+    "queue.alreadyHere": "Du er allerede i kø her",
+    "queue.busyElsewhere": "Du er i kø ved {name} — annuller den kø først",
     "queue.bannerLabel": "⏱ I kø ved {name}: {min} min",
     "queue.gotIt": "Fik den!",
     "queue.cancel": "Annuller",
@@ -660,6 +662,8 @@ const DICTS = {
     "wishlist.error": "Couldn't update your wishlist.",
 
     "queue.join": "🏁 Join the queue",
+    "queue.alreadyHere": "Already queuing here",
+    "queue.busyElsewhere": "You're queuing at {name} — cancel that first",
     "queue.bannerLabel": "⏱ In queue at {name}: {min} min",
     "queue.gotIt": "Got it!",
     "queue.cancel": "Cancel",
