@@ -472,6 +472,45 @@ export default {
     return { ok: true };
   },
 
+  // Admin-only full reset — mirrors firebase-datastore.js's adminWipeEverything.
+  // Does NOT clear state.ownerAccounts (mock sign-up/sign-in credentials),
+  // matching the real backend's limitation that login accounts can't be
+  // bulk-deleted from a static client app.
+  async adminWipeEverything() {
+    await delay();
+    let deleted = 0;
+    for (const name of [
+      "reviews",
+      "likes",
+      "wishlist",
+      "claims",
+      "suggestions",
+      "reports",
+      "redemptions",
+      "referrals",
+      "nicknames",
+      "deals",
+      "secretNotes",
+      "bakeries",
+    ]) {
+      deleted += state[name].size;
+      state[name].clear();
+    }
+    publishBakeries();
+    publishFeed();
+    publishDeals();
+    publishFriendDeals();
+    publishClaims();
+    publishSuggestions();
+    publishReports();
+    for (const uid of listeners.myReviews.keys()) publishMyReviews(uid);
+    for (const uid of listeners.wishlist.keys()) publishWishlist(uid);
+    for (const uid of listeners.myLikes.keys()) publishMyLikes(uid);
+    for (const uid of listeners.referrals.keys()) publishReferrals(uid);
+    for (const bakeryId of listeners.reviewsByBakery.keys()) publishReviewsForBakery(bakeryId);
+    return { ok: true, deleted };
+  },
+
   // ---- v2: badges ----
   subscribeMyReviews(uid, cb) {
     if (!listeners.myReviews.has(uid)) listeners.myReviews.set(uid, new Set());

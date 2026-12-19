@@ -27,7 +27,9 @@ export function renderAdminTab(container, ctx) {
     h("p", { class: "muted small" }, t("admin.bulkAddIntro")),
     bulkAdd.el,
     h("h3", {}, t("admin.manageBakeries")),
-    manageBakeriesEl
+    manageBakeriesEl,
+    h("h3", {}, t("admin.dangerZoneHeading")),
+    renderDangerZoneForm(db)
   );
 
   const unsubClaims = db.subscribePendingClaims((claims) => renderClaims(claimsEl, db, claims));
@@ -404,4 +406,33 @@ function renderBulkAddForm(db) {
       existingNames = new Set(list.map((b) => (b.name || "").toLowerCase()));
     },
   };
+}
+
+function renderDangerZoneForm(db) {
+  const confirmPhrase = t("admin.dangerZoneConfirmPhrase");
+  const confirmInput = h("input", { class: "input", type: "text", placeholder: confirmPhrase });
+  const wipeBtn = h("button", { class: "btn btn-danger", type: "button" }, t("admin.dangerZoneButton"));
+  wipeBtn.disabled = true;
+  confirmInput.addEventListener("input", () => {
+    wipeBtn.disabled = confirmInput.value !== confirmPhrase;
+  });
+  wipeBtn.addEventListener("click", async () => {
+    wipeBtn.disabled = true;
+    confirmInput.disabled = true;
+    try {
+      const result = await db.adminWipeEverything();
+      toast(t("admin.dangerZoneDone", { n: result.deleted }), "success");
+      confirmInput.value = "";
+    } catch (e) {
+      toast(e.message || t("admin.actionError"), "error");
+      confirmInput.disabled = false;
+    }
+  });
+
+  return h("div", { class: "form-stack" }, [
+    h("p", { class: "muted small" }, t("admin.dangerZoneIntro")),
+    h("p", { class: "muted small" }, t("admin.dangerZoneTypeToConfirm", { phrase: confirmPhrase })),
+    confirmInput,
+    wipeBtn,
+  ]);
 }

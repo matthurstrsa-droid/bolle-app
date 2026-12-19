@@ -1,12 +1,38 @@
 import { h, clearChildren, toast } from "./utils.js";
-import { openModal } from "./modal.js";
+import { openModal, closeModal } from "./modal.js";
 import { getNickname, claimNickname } from "./identity.js";
 import { t } from "./i18n.js";
 import { computeBadges, computeStreak, badgeLabel, badgeDesc } from "./badges.js";
 import { createShareButton } from "./share-card.js";
+import { renderAuthForms } from "./auth-forms.js";
 
 export function openProfileModal(db, currentUser) {
   const body = h("div", { class: "form-stack" });
+
+  const accountEl = h("div", {});
+  if (currentUser.email) {
+    const logoutBtn = h("button", { class: "btn btn-link small", type: "button" }, t("owner.logout"));
+    logoutBtn.addEventListener("click", async () => {
+      await db.signOutOwner();
+      closeModal();
+    });
+    accountEl.append(
+      h("h3", {}, t("profile.accountHeading")),
+      h("p", { class: "muted small" }, t("owner.loggedInAs", { email: currentUser.email })),
+      logoutBtn
+    );
+  } else {
+    const authWrap = h("div", {});
+    renderAuthForms(db, authWrap, () => {
+      toast(t("profile.accountSignedIn"), "success");
+      closeModal();
+    });
+    accountEl.append(
+      h("h3", {}, t("profile.accountHeading")),
+      h("p", { class: "muted small" }, t("profile.accountIntro")),
+      authWrap
+    );
+  }
 
   const nicknameRow = h("div", {});
   const editBtn = h("button", { class: "btn btn-link small", type: "button" }, t("profile.changeNickname"));
@@ -77,7 +103,8 @@ export function openProfileModal(db, currentUser) {
     badgesEl,
     referralSection,
     h("h3", {}, t("profile.wishlistHeading")),
-    wishlistEl
+    wishlistEl,
+    accountEl
   );
 
   let bakeryNames = new Map();

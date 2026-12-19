@@ -149,7 +149,7 @@ service cloud.firestore {
       allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow list: if isAdmin();
       allow update: if isAdmin() && affectedKeys().hasOnly(['status']);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /suggestions/{suggestionId} {
@@ -161,7 +161,7 @@ service cloud.firestore {
         && request.resource.data.note is string && request.resource.data.note.size() <= 300;
       allow get, list: if isAdmin();
       allow update: if isAdmin() && affectedKeys().hasOnly(['status']);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     match /reports/{reportId} {
@@ -172,19 +172,19 @@ service cloud.firestore {
         && request.resource.data.reason is string && request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 200;
       allow get, list: if isAdmin();
       allow update: if isAdmin() && affectedKeys().hasOnly(['status']);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // ---- v2 ----
 
     match /wishlist/{wishId} {
-      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isSignedIn()
         && request.resource.data.uid == request.auth.uid
         && wishId == (request.resource.data.uid + '_' + request.resource.data.bakeryId)
         && exists(/databases/$(database)/documents/bakeries/$(request.resource.data.bakeryId))
         && request.resource.data.createdAt == request.time;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow update: if false;
     }
 
@@ -227,7 +227,7 @@ service cloud.firestore {
         && resource.data.refereeHasReviewed == false
         && request.resource.data.refereeHasReviewed == true
         && affectedKeys().hasOnly(['refereeHasReviewed']);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // One secret-surprise doc per bakery, written by the owner — a hidden
@@ -256,14 +256,14 @@ service cloud.firestore {
     // always denied, so a taken name can never be silently overwritten.
     match /nicknames/{key} {
       allow get: if true;
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isSignedIn()
         && request.auth.uid == request.resource.data.uid
         && request.resource.data.nickname is string
         && request.resource.data.nickname.size() > 0 && request.resource.data.nickname.size() <= 24
         && request.resource.data.updatedAt == request.time;
       allow update: if false;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
     }
 
     // One like per user per review: doc id is `${reviewId}_${uid}`, so a
@@ -279,7 +279,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/reviews/$(request.resource.data.reviewId))
         && request.resource.data.createdAt == request.time;
       allow update: if false;
-      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
     }
 
     // Redemption codes: random short id (generated client-side), never
@@ -293,7 +293,7 @@ service cloud.firestore {
           || resource.data.get('friendUid', null) == request.auth.uid
           || isBakeryOwner(resource.data.bakeryId)
           || isAdmin()));
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isSignedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.redeemedAt == null
@@ -323,7 +323,7 @@ service cloud.firestore {
         && resource.data.redeemedAt == null
         && request.resource.data.redeemedAt == request.time
         && affectedKeys().hasOnly(['redeemedAt']);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
   }
 }

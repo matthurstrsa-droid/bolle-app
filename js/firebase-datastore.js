@@ -31,6 +31,7 @@ import {
   increment,
   Timestamp,
   getCountFromServer,
+  writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage,
@@ -346,6 +347,41 @@ export default {
     await deleteDoc(doc(db, "secretNotes", bakeryId)).catch(() => {});
     await deleteDoc(doc(db, "bakeries", bakeryId));
     return { ok: true };
+  },
+
+  // Admin-only full reset: deletes every document in every app-data
+  // collection (bakeries, reviews, likes, wishlist, claims, suggestions,
+  // reports, redemptions, referrals, nicknames, deals, secretNotes). Does
+  // NOT delete Firebase Authentication accounts (bakery-owner or admin
+  // logins) — that requires the Admin SDK, not available to a static client
+  // app; remove those manually in the Firebase console if truly wanted gone.
+  async adminWipeEverything() {
+    const collections = [
+      "reviews",
+      "likes",
+      "wishlist",
+      "claims",
+      "suggestions",
+      "reports",
+      "redemptions",
+      "referrals",
+      "nicknames",
+      "deals",
+      "secretNotes",
+      "bakeries",
+    ];
+    let deleted = 0;
+    for (const name of collections) {
+      const snap = await getDocs(collection(db, name));
+      const refs = snap.docs.map((d) => d.ref);
+      for (let i = 0; i < refs.length; i += 450) {
+        const batch = writeBatch(db);
+        for (const ref of refs.slice(i, i + 450)) batch.delete(ref);
+        await batch.commit();
+      }
+      deleted += refs.length;
+    }
+    return { ok: true, deleted };
   },
 
   // ---- v2: badges ----
