@@ -38,7 +38,7 @@ export function renderFeedTab(container, ctx) {
           h("span", { class: "muted small" }, formatRelativeTime(r.createdAt || Date.now())),
         ]),
         h("div", { class: "review-bakery-name" }, bakeryNameCache.get(r.bakeryId) || ""),
-        h("div", { class: "review-stars" }, `${ratingGlyphs(r.rating)} ${r.rating.toFixed(1)}`),
+        h("div", { class: "review-stars" }, [...ratingGlyphs(r.rating, r.bakeryId), ` ${r.rating.toFixed(1)}`]),
         h("div", { class: "muted small" }, `${r.flavor ? flavorLabel(r.flavor) : ""}${r.price != null ? ` · ${r.price} kr` : ""}${r.waitMinutes != null ? ` · ${t("feed.waitSuffix", { min: r.waitMinutes })}` : ""}`),
         r.comment ? h("div", { class: "review-comment" }, r.comment) : null,
         r.photoUrl ? h("img", { class: "review-photo", src: r.photoUrl, alt: "", loading: "lazy" }) : null,

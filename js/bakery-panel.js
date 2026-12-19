@@ -51,7 +51,13 @@ export function openBakeryPanel(db, currentUser, bakery, onReviewed) {
   const body = h("div", { class: "bakery-panel" }, [
     h("div", { class: "bakery-address" }, bakery.address || ""),
     h("div", { class: "bakery-stats-row" }, [
-      h("span", { class: "pill" }, stats.reviewCount > 0 ? `${ratingGlyphs(stats.avgRating)} ${stats.avgRating.toFixed(1)} (${stats.reviewCount})` : t("bakery.noReviewsYet")),
+      h(
+        "span",
+        { class: "pill" },
+        stats.reviewCount > 0
+          ? [...ratingGlyphs(stats.avgRating, bakery.id), ` ${stats.avgRating.toFixed(1)} (${stats.reviewCount})`]
+          : t("bakery.noReviewsYet")
+      ),
       h("span", { class: "pill" }, stockLine),
     ]),
     stock.flavor

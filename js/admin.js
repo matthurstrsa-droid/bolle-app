@@ -263,7 +263,7 @@ async function geocodeAddress(address) {
 }
 
 function parseBulkLine(line) {
-  const [name, address, latStr, lngStr] = line.split("|").map((p) => (p ?? "").trim());
+  const [name, address, latStr, lngStr, hoursStr] = line.split("|").map((p) => (p ?? "").trim());
   const lat = latStr ? Number(latStr) : null;
   const lng = lngStr ? Number(lngStr) : null;
   return {
@@ -271,6 +271,7 @@ function parseBulkLine(line) {
     address: address || "",
     lat: Number.isFinite(lat) ? lat : null,
     lng: Number.isFinite(lng) ? lng : null,
+    hours: hoursStr || "",
   };
 }
 
@@ -308,6 +309,7 @@ function renderBulkAddForm(db) {
             h("div", {}, row.name || "—"),
             h("div", { class: "muted small" }, row.address || "—"),
             h("div", { class: "muted small" }, row.lat != null ? `${row.lat.toFixed(5)}, ${row.lng.toFixed(5)}` : "—"),
+            row.hours ? h("div", { class: "muted small" }, row.hours) : null,
           ]),
           h("div", { class: "small" }, t(STATUS_LABEL_KEY[row.status])),
         ])
@@ -334,8 +336,9 @@ function renderBulkAddForm(db) {
       const parsed = parseBulkLine(line);
       const name = sanitizeText(parsed.name, LIMITS.bakeryNameMax);
       const address = sanitizeText(parsed.address, LIMITS.addressMax);
+      const hours = sanitizeText(parsed.hours, 200);
       if (!isNonEmpty(name) || !isNonEmpty(address)) {
-        rows.push({ name, address, lat: null, lng: null, status: "invalid", include: false });
+        rows.push({ name, address, lat: null, lng: null, hours, status: "invalid", include: false });
         renderTable();
         continue;
       }
@@ -354,7 +357,7 @@ function renderBulkAddForm(db) {
       }
       const isDuplicate = existingNames.has(name.toLowerCase());
       const status = lat == null || lng == null ? "not_found" : isDuplicate ? "duplicate" : "ok";
-      rows.push({ name, address, lat, lng, status, include: status === "ok" });
+      rows.push({ name, address, lat, lng, hours, status, include: status === "ok" });
       renderTable();
     }
 
@@ -374,7 +377,7 @@ function renderBulkAddForm(db) {
     let fail = 0;
     for (const row of toAdd) {
       try {
-        await db.addBakeryDirect({ name: row.name, address: row.address, lat: row.lat, lng: row.lng, hours: "" });
+        await db.addBakeryDirect({ name: row.name, address: row.address, lat: row.lat, lng: row.lng, hours: row.hours || "" });
         ok++;
       } catch (e) {
         fail++;

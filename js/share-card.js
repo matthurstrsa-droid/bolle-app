@@ -4,8 +4,17 @@
 // Snapchat — there's no public API to post directly into either), falling
 // back to a plain download on desktop browsers that don't support sharing
 // files.
-import { h, toast } from "./utils.js";
+import { h, toast, pastryIconFor, pastryIconUrl } from "./utils.js";
 import { t } from "./i18n.js";
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`failed to load ${src}`));
+    img.src = src;
+  });
+}
 
 const W = 1080;
 const H = 1920;
@@ -104,11 +113,25 @@ export async function generateShareCard(opts) {
 
   if (opts.rating != null) {
     cursorY += 60;
-    ctx.font = "100px sans-serif";
     const full = Math.floor(opts.rating);
     const hasHalf = opts.rating - full >= 0.5;
-    ctx.fillText("🥐".repeat(Math.max(1, full + (hasHalf ? 1 : 0))), W / 2, cursorY + 90);
-    cursorY += 140;
+    const count = Math.max(1, full + (hasHalf ? 1 : 0));
+    const iconUrl = pastryIconUrl(pastryIconFor(opts.bakeryId ?? opts.rating));
+    try {
+      const img = await loadImage(iconUrl);
+      const size = 110;
+      const gap = 16;
+      const totalW = count * size + (count - 1) * gap;
+      let x = W / 2 - totalW / 2;
+      for (let i = 0; i < count; i++) {
+        ctx.drawImage(img, x, cursorY, size, size);
+        x += size + gap;
+      }
+      cursorY += size + 50;
+    } catch (e) {
+      // best-effort — skip the icon row if it fails to load
+      cursorY += 140;
+    }
     ctx.fillStyle = PALETTE.muted;
     ctx.font = "50px 'Nunito', sans-serif";
     ctx.fillText(`${opts.rating.toFixed(1)} / 5`, W / 2, cursorY);

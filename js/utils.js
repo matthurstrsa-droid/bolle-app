@@ -79,10 +79,31 @@ export function formatRelativeTime(timestampMs) {
   return t("time.dayAgo", { n: diffDay });
 }
 
-export function ratingGlyphs(rating) {
+// Five hand-drawn fastelavnsbolle characters, used wherever the app used to
+// show a plain 🥐 emoji. Which one shows for a given bakery/review is picked
+// by hashing a stable id (pastryIconFor) so the same entity always gets the
+// same pastry instead of flickering between renders.
+export const PASTRY_ICONS = ["cheese", "scarf", "cream_glaze", "beanie", "cardamom"];
+
+export function pastryIconFor(seed) {
+  const str = String(seed ?? "");
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  return PASTRY_ICONS[hash % PASTRY_ICONS.length];
+}
+
+export function pastryIconUrl(name) {
+  return `icons/pastries/${name}.png`;
+}
+
+export function ratingGlyphs(rating, seed) {
   const full = Math.floor(rating);
   const half = rating - full >= 0.5;
-  return "🥐".repeat(full) + (half ? "½" : "");
+  const url = pastryIconUrl(pastryIconFor(seed ?? rating));
+  const nodes = [];
+  for (let i = 0; i < full; i++) nodes.push(h("img", { src: url, alt: "", class: "pastry-icon" }));
+  if (half) nodes.push(h("img", { src: url, alt: "", class: "pastry-icon pastry-icon-half" }));
+  return nodes;
 }
 
 export function debounce(fn, wait) {

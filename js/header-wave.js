@@ -2,8 +2,8 @@
 // a flat gradient with a little life. Purely decorative — skipped entirely
 // under prefers-reduced-motion.
 const LAYERS = [
-  { color: "rgba(242,177,52,0.35)", amp: 10, speed: 0.018, yoff: 0.55 },
-  { color: "rgba(255,255,255,0.16)", amp: 7, speed: 0.025, yoff: 0.72 },
+  { color: "rgba(242,177,52,0.3)", amp: 10, speed: 0.018, yoff: 0.55 },
+  { color: "rgba(217,83,79,0.12)", amp: 7, speed: 0.025, yoff: 0.72 },
 ];
 
 export function startHeaderWave(canvas) {

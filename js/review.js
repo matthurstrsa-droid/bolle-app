@@ -1,4 +1,4 @@
-import { h, toast, sanitizeText, isNonEmpty, clampStep, compressImage, revealText } from "./utils.js";
+import { h, toast, sanitizeText, isNonEmpty, clampStep, compressImage, revealText, pastryIconFor, pastryIconUrl } from "./utils.js";
 import { openModal, closeModal } from "./modal.js";
 import { getNickname, claimNickname } from "./identity.js";
 import { LIMITS, ENABLE_PHOTOS } from "./config.js";
@@ -25,6 +25,7 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
 
   const starsWrap = h("div", { class: "star-picker" });
   const ratingLabel = h("div", { class: "rating-label" });
+  const starIconUrl = pastryIconUrl(pastryIconFor(bakery.id));
   function renderStars() {
     starsWrap.textContent = "";
     for (let i = 0.5; i <= 5; i += 0.5) {
@@ -36,7 +37,7 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
           class: `star-btn ${filled ? "star-filled" : ""}`,
           "aria-label": t("review.starAria", { n: i }),
         },
-        "🥐"
+        h("img", { src: starIconUrl, alt: "" })
       );
       btn.style.width = "10%";
       btn.addEventListener("click", () => {
@@ -175,6 +176,7 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
       const unlocked = await checkSecretNoteUnlock(db, currentUser.uid, bakery.id).catch(() => null);
       const shareOpts = {
         bakeryName: bakery.name,
+        bakeryId: bakery.id,
         rating,
         badgeLabel: unlocked ? t("review.secretUnlockBadge") : null,
         tagline: t("share.reviewTagline"),

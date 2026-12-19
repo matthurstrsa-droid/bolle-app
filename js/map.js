@@ -1,4 +1,4 @@
-import { h, clearChildren, ratingGlyphs, distanceKm } from "./utils.js";
+import { h, clearChildren, ratingGlyphs, distanceKm, pastryIconFor, pastryIconUrl, toast } from "./utils.js";
 import { openBakeryPanel } from "./bakery-panel.js";
 import { openSuggestBakeryForm } from "./suggest-bakery.js";
 import { openDealsModal } from "./deals.js";
@@ -38,11 +38,34 @@ export function renderMapTab(container, ctx) {
   const dealsBtn = h("button", { class: "btn btn-link", type: "button" }, t("deals.tabButton"));
   dealsBtn.addEventListener("click", () => openDealsModal(db, currentUser));
 
+  const recenterBtn = h("button", { class: "btn btn-link", type: "button" }, t("map.recenter"));
+  recenterBtn.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      toast(t("map.locationError"), "error");
+      return;
+    }
+    recenterBtn.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        leafletMap.setView([userPos.lat, userPos.lng], 14);
+        renderAll();
+        recenterBtn.disabled = false;
+      },
+      () => {
+        toast(t("map.locationError"), "error");
+        recenterBtn.disabled = false;
+      },
+      { timeout: 8000 }
+    );
+  });
+
   const toolbar = h("div", { class: "toolbar" }, [
     toggleViewBtn,
     h("label", { class: "checkbox-label" }, [hideSoldOutCheckbox, ` ${t("map.hideSoldOut")}`]),
     suggestBtn,
     dealsBtn,
+    recenterBtn,
   ]);
 
   const mapEl = h("div", { class: "leaflet-map", id: "leaflet-map" });
@@ -79,9 +102,10 @@ export function renderMapTab(container, ctx) {
   function bunIcon(b) {
     const count = b.latestStock?.count;
     const statusClass = count == null ? "bun-pin-unknown" : count > 0 ? "bun-pin-stock" : "bun-pin-soldout";
+    const iconUrl = pastryIconUrl(pastryIconFor(b.id));
     return L.divIcon({
       className: "",
-      html: `<div class="bun-pin ${statusClass}">🥐</div>`,
+      html: `<div class="bun-pin ${statusClass}"><img src="${iconUrl}" alt="" class="bun-pin-icon"></div>`,
       iconSize: [34, 34],
       iconAnchor: [17, 17],
     });
@@ -121,13 +145,15 @@ export function renderMapTab(container, ctx) {
       const count = b.latestStock?.count;
       const stockBadge =
         count == null ? t("map.stockUnknown") : count > 0 ? t("map.stockLeft", { count }) : t("map.soldOut");
+      const detailParts = [];
+      if (stats.reviewCount > 0) {
+        detailParts.push(...ratingGlyphs(stats.avgRating, b.id), ` ${stats.avgRating.toFixed(1)} · `);
+      }
+      detailParts.push(stockBadge);
+      if (b._distance != null) detailParts.push(` · ${t("map.distanceKm", { km: b._distance.toFixed(1) })}`);
       const row = h("button", { class: "bakery-list-item", type: "button" }, [
         h("div", { class: "bakery-list-title" }, b.name),
-        h("div", { class: "muted small" }, [
-          stats.reviewCount > 0 ? `${ratingGlyphs(stats.avgRating)} ${stats.avgRating.toFixed(1)} · ` : "",
-          stockBadge,
-          b._distance != null ? ` · ${t("map.distanceKm", { km: b._distance.toFixed(1) })}` : "",
-        ]),
+        h("div", { class: "muted small" }, detailParts),
       ]);
       row.addEventListener("click", () => openBakeryPanel(db, currentUser, b, () => {}));
       listEl.appendChild(row);
