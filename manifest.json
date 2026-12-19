@@ -1,6 +1,6 @@
 {
-  "name": "FasteLovin — find & bedøm fastelavnsboller",
-  "short_name": "FasteLovin",
+  "name": "Dejlig — find & bedøm fastelavnsboller",
+  "short_name": "Dejlig",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

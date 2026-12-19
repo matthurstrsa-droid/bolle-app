@@ -65,6 +65,8 @@ h1, h2, h3, .app-title, .tab-title, .bakery-mini-title, .review-nickname {
 }
 
 .app-title { font-size: 1.4rem; font-weight: 700; letter-spacing: 0.2px; }
+.dejlig-wordmark { display: inline-flex; align-items: center; }
+.dejlig-d { height: 1.25em; width: auto; vertical-align: middle; margin-right: 1px; }
 
 .app-header-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 

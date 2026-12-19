@@ -1,6 +1,6 @@
-# FasteLovin
+# Dejlig
 
-(formerly BolleKort)
+(formerly FasteLovin, formerly BolleKort)
 
 A from-scratch rebuild of the fastelavnsbolle-rating app originally built as a Streamlit/Google-Sheets prototype. This version is a static HTML/JS web app backed by Firebase (Firestore + Storage + Auth), designed to be safe for a public launch with both bakeries and the general public using it.
 
