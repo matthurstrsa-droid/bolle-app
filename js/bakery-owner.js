@@ -72,12 +72,21 @@ function renderBroadcastForm(db, bakery) {
   );
   const priceInput = h("input", { class: "input", type: "number", min: "0", max: "500", placeholder: t("owner.priceLabel"), value: stock.price ?? "" });
   const hoursInput = h("input", { class: "input", type: "text", maxlength: "200", placeholder: t("owner.hoursPlaceholder"), value: bakery.hours || "" });
+
+  const existingFlavors = new Set(bakery.flavors || []);
+  const flavorCheckboxes = FLAVOR_IDS.map((id) => {
+    const checkbox = h("input", { type: "checkbox" });
+    checkbox.checked = existingFlavors.has(id);
+    return { id, checkbox };
+  });
+
   const submitBtn = h("button", { class: "btn btn-primary", type: "button" }, t("owner.updateButton"));
 
   submitBtn.addEventListener("click", async () => {
     const count = stockInput.value === "" ? null : clampStep(stockInput.value, 0, 9999, 1);
     const price = priceInput.value === "" ? null : clampStep(priceInput.value, 0, LIMITS.priceMax, 1);
     const hours = sanitizeText(hoursInput.value, 200);
+    const flavors = flavorCheckboxes.filter((f) => f.checkbox.checked).map((f) => f.id);
     submitBtn.disabled = true;
     try {
       await db.updateBakeryBroadcast({
@@ -87,6 +96,7 @@ function renderBroadcastForm(db, bakery) {
         flavor: flavorSelect.value,
         price,
         hours,
+        flavors,
       });
       toast(t("owner.updated"), "success");
     } catch (e) {
@@ -105,6 +115,9 @@ function renderBroadcastForm(db, bakery) {
     priceInput,
     h("label", { class: "field-label" }, t("owner.hoursLabel")),
     hoursInput,
+    h("label", { class: "field-label" }, t("owner.flavorsMenuHeading")),
+    h("p", { class: "muted small" }, t("owner.flavorsMenuIntro")),
+    ...flavorCheckboxes.map(({ id, checkbox }) => h("label", { class: "checkbox-label" }, [checkbox, ` ${flavorLabel(id)}`])),
     submitBtn,
   ]);
 }

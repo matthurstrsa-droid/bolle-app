@@ -211,7 +211,7 @@ export default {
   },
 
   // ---- bakery owner actions ----
-  async updateBakeryBroadcast({ bakeryId, uid, stockCount, flavor, price, hours }) {
+  async updateBakeryBroadcast({ bakeryId, uid, stockCount, flavor, price, hours, flavors }) {
     const bakeryRef = doc(db, "bakeries", bakeryId);
     const snap = await getDoc(bakeryRef);
     if (!snap.exists()) throw new Error(t("err.bakeryNotFound"));
@@ -219,6 +219,7 @@ export default {
     await updateDoc(bakeryRef, {
       hours,
       latestStock: { count: stockCount, flavor, price, updatedAt: serverTimestamp() },
+      flavors: flavors || [],
     });
     return { ok: true };
   },

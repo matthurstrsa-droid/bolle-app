@@ -59,10 +59,11 @@ export function openReviewForm(db, currentUser, bakery, onDone, prefill) {
     placeholder: t("review.priceLabel"),
   });
 
+  const flavorIds = bakery.flavors?.length ? bakery.flavors : FLAVOR_IDS;
   const flavorSelect = h(
     "select",
     { class: "input" },
-    FLAVOR_IDS.map((id) => h("option", { value: id }, flavorLabel(id)))
+    flavorIds.map((id) => h("option", { value: id }, flavorLabel(id)))
   );
 
   const waitInput = h("input", {

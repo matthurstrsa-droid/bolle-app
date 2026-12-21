@@ -56,8 +56,10 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (
           isSignedIn() && resource.data.ownerUid == request.auth.uid
-          && affectedKeys().hasOnly(['hours', 'latestStock'])
+          && affectedKeys().hasOnly(['hours', 'latestStock', 'flavors'])
           && request.resource.data.hours is string && request.resource.data.hours.size() <= 200
+          && request.resource.data.get('flavors', []) is list
+          && request.resource.data.get('flavors', []).size() <= 10
         )
         || (
           // Rating-stat updates written as part of submitting a review.

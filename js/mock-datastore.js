@@ -317,7 +317,7 @@ export default {
   },
 
   // ---- bakery owner actions ----
-  async updateBakeryBroadcast({ bakeryId, uid, stockCount, flavor, price, hours }) {
+  async updateBakeryBroadcast({ bakeryId, uid, stockCount, flavor, price, hours, flavors }) {
     await delay();
     const bakery = state.bakeries.get(bakeryId);
     if (!bakery) throw new Error(t("err.bakeryNotFound"));
@@ -329,6 +329,7 @@ export default {
       price,
       updatedAt: Date.now(),
     };
+    bakery.flavors = flavors || [];
     publishBakeries();
     return { ok: true };
   },
